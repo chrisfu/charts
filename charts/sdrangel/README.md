@@ -27,6 +27,7 @@ Then follow the instructions `helm install` prints.
 - [Introduction](#introduction)
 - [Prerequisites](#prerequisites)
 - [Installing the chart](#installing-the-chart)
+- [Deploying with Argo CD](#deploying-with-argo-cd)
 - [Uninstalling the chart](#uninstalling-the-chart)
 - [Preparing the node: udev rules for SDR hardware](#preparing-the-node-udev-rules-for-sdr-hardware)
 - [Scheduling onto the node with the SDR](#scheduling-onto-the-node-with-the-sdr)
@@ -100,6 +101,25 @@ helm install sdrangel chrisfu/sdrangel --namespace sdr --create-namespace -f my-
 ```bash
 helm test sdrangel --namespace sdr --logs
 ```
+
+## Deploying with Argo CD
+
+Argo CD renders charts with `helm template`, which can't read Secrets that already exist in the cluster. So when you leave the web password or MCP token empty, the chart generates a **new random value on every sync**. That logs you out of the web UI, disconnects Claude, and leaves the application permanently `OutOfSync`. With Argo CD, always provide both credentials yourself:
+
+```yaml
+web:
+  auth:
+    existingSecret: sdrangel-web-users    # htpasswd file under key "htpasswd"
+mcp:
+  auth:
+    existingSecret: sdrangel-mcp-token    # token under key "token"
+```
+
+Create those Secrets with whatever keeps secrets out of Git in your setup: Sealed Secrets, SOPS, External Secrets, or `kubectl create secret` by hand. Or set `web.auth.password` and `mcp.auth.token` in values, if your values aren't stored in plain text. Either way the chart renders identically on every sync.
+
+On uninstall, Argo CD keeps the settings and recordings PVCs, because the chart annotates them `argocd.argoproj.io/sync-options: Delete=false`.
+
+Flux's helm-controller runs a real `helm install`/`upgrade`, so generated credentials work there as they do with the Helm CLI.
 
 ## Uninstalling the chart
 
@@ -401,15 +421,15 @@ persistence:
 | Surface | Authentication | Default exposure |
 | --- | --- | --- |
 | SDRangel REST API (`:8091`) | **None**: SDRangel has no API authentication | ClusterIP only |
-| Web UI + API proxy | HTTP basic auth (bcrypt), on the gateway | ClusterIP only; ingress optional |
+| Web UI + API proxy | HTTP basic auth, on the gateway | ClusterIP only; ingress optional |
 | MCP server (`:8092`) | Bearer token (generated, 48 characters) | ClusterIP only |
 
 **The REST API.** Anything that can reach port 8091 has full control of your radio, including transmitting on transmit-capable hardware such as the LimeSDR, HackRF, PlutoSDR or USRP. The chart never exposes it outside the cluster unless you change `service.type` or enable `hostNetwork`. Browsers reach it only through the authenticated gateway. The gateway also strips the browser's `Authorization` header before proxying. Enable `networkPolicy.enabled` so only the gateway can reach the API from inside the cluster too.
 
-**Why basic auth on the gateway?** SDRangelCli has no authentication of its own. Basic auth on a two-container nginx gateway protects both the UI and the API proxy behind it. It needs no extra controllers, CRDs or identity services, and it works the same behind ingress-nginx, Traefik, a LoadBalancer or a port-forward. Passwords are stored as bcrypt hashes. If you set none, the chart generates one and keeps it across upgrades. Credential changes reach nginx within a minute, without a restart.
+**Why basic auth on the gateway?** SDRangelCli has no authentication of its own. Basic auth on a two-container nginx gateway protects both the UI and the API proxy behind it. It needs no extra controllers, CRDs or identity services, and it works the same behind ingress-nginx, Traefik, a LoadBalancer or a port-forward. nginx checks a SHA-512 crypt hash, which an init container builds from the password when the pod starts. Hashing in the pod rather than in the chart keeps the rendered manifests identical from one render to the next, which [Argo CD needs](#deploying-with-argo-cd). If you set no password, `helm install` generates one and `helm upgrade` keeps it. Changing `web.auth.password` restarts the gateway pod so the new password takes effect.
 
 - **Always use TLS** when you go through an ingress. Basic auth sends the password with every request, and on plain HTTP anyone on your network can read it.
-- **Several users:** create your own htpasswd Secret and point `web.auth.existingSecret` at it:
+- **Several users:** create your own htpasswd Secret (bcrypt is supported) and point `web.auth.existingSecret` at it. Changes to that Secret reach nginx within about a minute, without a restart:
 
   ```bash
   htpasswd -cB htpasswd alice && htpasswd -B htpasswd bob
@@ -545,6 +565,8 @@ DSP load grows with sample rate and channel count. Start with something like `re
 | SDR not listed | Run the device check from the install notes. Check on the node: `lsusb`, `ls -l /dev/bus/usb/*/*`, and the udev rules above. RTL-SDR: check the DVB driver blacklist. LimeSDR: try a USB 3 port and a better cable. |
 | Samples drop or `LIBUSB_ERROR_NO_MEM` | Raise `usbfs_memory_mb` (above), lower the sample rate, remove CPU limits. |
 | Web UI says it can't reach SDRangel | Click **Validate**. Check `kubectl logs -n sdr deploy/sdrangel-web -c sdrangelcli` for the patch message. If the patch failed (a newer SDRangelCli build), enter `https://<host>/sdrangel` in the UI by hand. |
+| Argo CD: `spec.rules[0].http.paths: Required value` | Fixed in this chart version: a host with no `paths` now defaults to `/`. Upgrade the chart. |
+| Argo CD: always `OutOfSync`, password or token keeps changing | Set the credentials yourself; see [Deploying with Argo CD](#deploying-with-argo-cd). |
 | Browser keeps asking for the password | Check the username and password from the install notes. With `existingSecret`, the key must hold a valid htpasswd file. |
 | MCP returns `401` | Check that the token matches the Secret. Use `Authorization: Bearer <token>`. |
 | MCP refuses connections | `kubectl logs -n sdr deploy/sdrangel -c mcp-configurator`. Check `networkPolicy.mcpFrom` and `loadBalancerSourceRanges`, and whether the load balancer preserves client IPs (`externalTrafficPolicy: Local`). |
@@ -632,7 +654,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | mcp.port | int | `8092` | Port the MCP server listens on inside the pod. |
 | mcp.captureDir | string | `"/home/sdr/Documents/SDRangel/captures"` | Directory MCP recordings are written to. Matches `persistence.captures`. |
 | mcp.auth.enabled | bool | `true` | Require a bearer token. Can only be disabled while the MCP server stays ClusterIP with no ingress (e.g. for `kubectl port-forward` only). |
-| mcp.auth.token | string | `""` | Bearer token. Leave empty to generate a random one (kept across upgrades). |
+| mcp.auth.token | string | `""` | Bearer token. Leave empty to generate a random one (kept across `helm upgrade`). Set it, or use `existingSecret`, with Argo CD. |
 | mcp.auth.existingSecret | string | `""` | Use an existing Secret for the token instead. |
 | mcp.auth.existingSecretKey | string | `"token"` | Key in the existing Secret that holds the token. |
 | mcp.configurator.interval | int | `30` | Seconds between checks that the MCP server is present, configured and running. |
@@ -647,7 +669,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | mcp.ingress.enabled | bool | `false` | Create an Ingress for the MCP server. |
 | mcp.ingress.className | string | `""` | IngressClass name. |
 | mcp.ingress.annotations | object | `{}` | Ingress annotations. Put your controller's IP allowlist here. |
-| mcp.ingress.hosts | list | `[{"host":"sdrangel-mcp.home.arpa","paths":[{"path":"/mcp","pathType":"Prefix"}]}]` | Ingress hosts. |
+| mcp.ingress.hosts | list | `[{"host":"sdrangel-mcp.home.arpa","paths":[{"path":"/mcp","pathType":"Prefix"}]}]` | Ingress hosts. Each entry is `{host, paths}` or a plain hostname; `paths` defaults to `/` (Prefix). |
 | mcp.ingress.tls | list | `[]` | TLS configuration. |
 
 ### Web UI and gateway
@@ -669,8 +691,8 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | web.gateway.resources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the nginx gateway. |
 | web.auth.enabled | bool | `true` | Require a username and password. Only disable this if something in front (e.g. an oauth2-proxy-protected ingress) already authenticates. |
 | web.auth.username | string | `"admin"` | Username. |
-| web.auth.password | string | `""` | Password. Leave empty to generate a random one (kept across upgrades). |
-| web.auth.existingSecret | string | `""` | Use an existing Secret holding an htpasswd file instead (bcrypt recommended; allows several users). |
+| web.auth.password | string | `""` | Password. Leave empty to generate a random one (kept across `helm upgrade`). Set it, or use `existingSecret`, with Argo CD. |
+| web.auth.existingSecret | string | `""` | Use an existing Secret holding an htpasswd file instead (bcrypt or SHA-512 crypt; allows several users). |
 | web.auth.existingSecretKey | string | `"htpasswd"` | Key in the existing Secret holding the htpasswd file. |
 | web.podAnnotations | object | `{}` | Annotations for the web pod. |
 | web.podLabels | object | `{}` | Labels for the web pod. |
@@ -689,7 +711,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | web.ingress.enabled | bool | `false` | Create an Ingress for the web UI. |
 | web.ingress.className | string | `""` | IngressClass name. |
 | web.ingress.annotations | object | `{}` | Ingress annotations. |
-| web.ingress.hosts | list | `[{"host":"sdrangel.home.arpa","paths":[{"path":"/","pathType":"Prefix"}]}]` | Ingress hosts. |
+| web.ingress.hosts | list | `[{"host":"sdrangel.home.arpa","paths":[{"path":"/","pathType":"Prefix"}]}]` | Ingress hosts. Each entry is `{host, paths}` or a plain hostname; `paths` defaults to `/` (Prefix). |
 | web.ingress.tls | list | `[]` | TLS configuration. |
 
 ### Network policy and tests

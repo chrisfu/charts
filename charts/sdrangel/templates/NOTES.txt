@@ -24,7 +24,7 @@ NOTE: no nodeSelector or affinity is set. If your SDR is plugged into one
 2. Web UI (SDRangelCli)
 {{- if .Values.web.ingress.enabled }}
 {{- range .Values.web.ingress.hosts }}
-   http{{ if $.Values.web.ingress.tls }}s{{ end }}://{{ .host }}/
+   http{{ if $.Values.web.ingress.tls }}s{{ end }}://{{ if kindIs "map" . }}{{ .host }}{{ else }}{{ . }}{{ end }}/
 {{- end }}
 {{- else if eq .Values.web.service.type "LoadBalancer" }}
    kubectl -n {{ .Release.Namespace }} get svc {{ include "sdrangel.webFullname" . }}   # open http://<EXTERNAL-IP>:{{ .Values.web.service.port }}/
@@ -54,7 +54,7 @@ NOTE: no nodeSelector or affinity is set. If your SDR is plugged into one
 3. MCP server (for Claude Desktop and other MCP clients)
 {{- if .Values.mcp.ingress.enabled }}
 {{- range .Values.mcp.ingress.hosts }}
-   http{{ if $.Values.mcp.ingress.tls }}s{{ end }}://{{ .host }}/mcp
+   http{{ if $.Values.mcp.ingress.tls }}s{{ end }}://{{ if kindIs "map" . }}{{ .host }}{{ else }}{{ . }}{{ end }}/mcp
 {{- end }}
    REMINDER: keep this ingress on your LAN only, with an IP allowlist. Never publish it.
 {{- else if eq .Values.mcp.service.type "LoadBalancer" }}

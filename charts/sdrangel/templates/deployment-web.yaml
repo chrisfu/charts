@@ -15,6 +15,10 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap-web.yaml") . | sha256sum }}
+        {{- if and .Values.web.auth.enabled (not .Values.web.auth.existingSecret) }}
+        {{- /* Restart when credentials set in values change; the hash is built at pod start. */}}
+        checksum/auth: {{ printf "%s:%s" .Values.web.auth.username .Values.web.auth.password | sha256sum }}
+        {{- end }}
         {{- with .Values.web.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -51,6 +55,31 @@ spec:
               mountPath: /scripts/patch-sdrangelcli.sh
               subPath: patch-sdrangelcli.sh
               readOnly: true
+        {{- if and .Values.web.auth.enabled (not .Values.web.auth.existingSecret) }}
+        # Hash the password here rather than in the template: a bcrypt/sha512 hash
+        # needs a random salt, which would change the Secret on every render and
+        # leave GitOps tools such as Argo CD permanently out of sync.
+        - name: htpasswd
+          image: "{{ .Values.web.gateway.image.repository }}:{{ .Values.web.gateway.image.tag }}"
+          imagePullPolicy: {{ .Values.web.gateway.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              hash=$(mkpasswd -m sha512 -P 0 < /credentials/password)
+              printf '%s:%s\n' "$(cat /credentials/username)" "$hash" > /auth/htpasswd
+              echo "htpasswd written for user $(cat /credentials/username)"
+          {{- with .Values.web.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: credentials
+              mountPath: /credentials
+              readOnly: true
+            - name: auth
+              mountPath: /auth
+        {{- end }}
       containers:
         - name: gateway
           image: "{{ .Values.web.gateway.image.repository }}:{{ .Values.web.gateway.image.tag }}"
@@ -91,7 +120,6 @@ spec:
             - name: tmp
               mountPath: /tmp
             {{- if .Values.web.auth.enabled }}
-            # Not a subPath mount, so password changes reach nginx without a restart.
             - name: auth
               mountPath: /etc/nginx/auth
               readOnly: true
@@ -105,12 +133,23 @@ spec:
           configMap:
             name: {{ include "sdrangel.webFullname" . }}
         {{- if .Values.web.auth.enabled }}
+        {{- if .Values.web.auth.existingSecret }}
+        # Not a subPath mount, so changes to your htpasswd Secret reach nginx without a restart.
         - name: auth
           secret:
-            secretName: {{ include "sdrangel.webAuthSecretName" . }}
+            secretName: {{ .Values.web.auth.existingSecret }}
             items:
-              - key: {{ include "sdrangel.webAuthSecretKey" . }}
+              - key: {{ .Values.web.auth.existingSecretKey }}
                 path: htpasswd
+        {{- else }}
+        - name: credentials
+          secret:
+            secretName: {{ include "sdrangel.webAuthSecretName" . }}
+        - name: auth
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        {{- end }}
         {{- end }}
       {{- with .Values.web.nodeSelector }}
       nodeSelector:

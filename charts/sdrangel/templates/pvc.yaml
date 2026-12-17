@@ -11,6 +11,7 @@ metadata:
   annotations:
     # Keep settings and recordings if the release is uninstalled.
     helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Delete=false
     {{- with $p.annotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

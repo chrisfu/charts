@@ -54,9 +54,11 @@ sdrangel:
     enabled: false
     # -- Remote TCP sink port.
     port: 1234
-    # -- Hardware type to share, e.g. `RTLSDR`, `SDRplayV3`, `AirspyHF`. Empty picks the first device.
+    # -- Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`.
+    # Required unless `serial` is set: sdrangelsrv will not start with neither.
     hwType: ""
-    # -- Serial number of the device to share. Optional.
+    # -- Serial number of the device to share. Required unless `hwType` is set;
+    # use it to pick one of several devices of the same type.
     serial: ""
   # -- Extra command-line arguments for sdrangelsrv.
   extraArgs: []

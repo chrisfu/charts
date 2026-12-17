@@ -129,6 +129,9 @@ Guard rails: refuse configurations that would expose the radio without auth.
 {{- fail "mcp.auth.enabled=false is only allowed while the MCP server stays ClusterIP, with no ingress and no hostNetwork. Anyone who can reach an unauthenticated MCP server can control your radio." }}
 {{- end }}
 {{- end }}
+{{- if and .Values.sdrangel.remoteTcp.enabled (not .Values.sdrangel.remoteTcp.hwType) (not .Values.sdrangel.remoteTcp.serial) }}
+{{- fail "sdrangel.remoteTcp.enabled=true needs sdrangel.remoteTcp.hwType (e.g. LimeSDR, RTLSDR, HackRF, SDRplayV3, AirspyHF) or sdrangel.remoteTcp.serial. sdrangelsrv will not start without one. See \"Share the SDR with other apps\" in the README for how to find them." }}
+{{- end }}
 {{- if and .Values.mcp.ingress.enabled (not .Values.mcp.enabled) }}
 {{- fail "mcp.ingress.enabled requires mcp.enabled=true." }}
 {{- end }}

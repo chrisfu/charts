@@ -370,8 +370,18 @@ sdrangel:
   remoteTcp:
     enabled: true
     port: 1234
-    hwType: RTLSDR
+    hwType: LimeSDR     # required unless serial is set
+    # serial: 1D3AC1234567   # pick one of several devices of the same type
 ```
+
+sdrangelsrv needs to know which device to share: set `hwType`, `serial`, or both. If neither is set, the chart stops the install with an error rather than letting the server fail at startup. To find the right values, install once without Remote TCP and list the devices the server sees:
+
+```bash
+kubectl -n sdr exec deploy/sdrangel -c sdrangelsrv -- python3 -c \
+  "import json,urllib.request; [print(d['hwType'], d.get('serial','')) for d in json.load(urllib.request.urlopen('http://127.0.0.1:8091/sdrangel/devices?direction=0'))['devices']]"
+```
+
+Use the `hwType` and `serial` from the line for your physical SDR. Built-in virtual sources such as `FileInput`, `TestSource` and `RemoteInput` are listed too.
 
 SDR++, GQRX, another SDRangel, or any other `rtl_tcp` client can then connect to port 1234 of the `sdrangel` Service. Expose it on your LAN with `service.type`, or use `kubectl port-forward`. Note that `service.type` also exposes the REST API; see below.
 
@@ -568,8 +578,8 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | sdrangel.fftwWisdomFile | string | `""` | Path inside the container to an FFTW wisdom file (`-w`). Generating one speeds up FFTs on small ARM boards. See the README. |
 | sdrangel.remoteTcp.enabled | bool | `false` | Start the Remote TCP sink (`--remote-tcp`). |
 | sdrangel.remoteTcp.port | int | `1234` | Remote TCP sink port. |
-| sdrangel.remoteTcp.hwType | string | `""` | Hardware type to share, e.g. `RTLSDR`, `SDRplayV3`, `AirspyHF`. Empty picks the first device. |
-| sdrangel.remoteTcp.serial | string | `""` | Serial number of the device to share. Optional. |
+| sdrangel.remoteTcp.hwType | string | `""` | Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`. Required unless `serial` is set: sdrangelsrv will not start with neither. |
+| sdrangel.remoteTcp.serial | string | `""` | Serial number of the device to share. Required unless `hwType` is set; use it to pick one of several devices of the same type. |
 | sdrangel.extraArgs | list | `[]` | Extra command-line arguments for sdrangelsrv. |
 | sdrangel.extraEnv | list | `[]` | Extra environment variables for the sdrangelsrv container. |
 | usb.enabled | bool | `true` | Mount the node's USB bus into the pod. |

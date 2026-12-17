@@ -79,3 +79,21 @@ NOTE: no nodeSelector or affinity is set. If your SDR is plugged into one
    Claude Desktop setup: see "Connecting Claude Desktop" in the chart README.
    An MCP client can change ANYTHING in SDRangel, including transmitting. Keep it off the internet.
 {{- end }}
+{{- if .Values.sdrangel.remoteTcp.enabled }}
+
+4. Remote TCP sink (SDR++, GQRX, another SDRangel, ...)
+{{- with .Values.sdrangel.remoteTcp.service }}
+{{- if eq .type "LoadBalancer" }}
+   kubectl -n {{ $.Release.Namespace }} get svc {{ include "sdrangel.remoteTcpFullname" $ }}   # connect to <EXTERNAL-IP>:{{ .port }}
+{{- if not .loadBalancerSourceRanges }}
+   WARNING: sdrangel.remoteTcp.service.loadBalancerSourceRanges is empty. Restrict it to your LAN.
+{{- end }}
+{{- else if eq .type "NodePort" }}
+   kubectl -n {{ $.Release.Namespace }} get svc {{ include "sdrangel.remoteTcpFullname" $ }}   # connect to <node-ip>:<node-port>
+{{- else }}
+   kubectl -n {{ $.Release.Namespace }} port-forward svc/{{ include "sdrangel.remoteTcpFullname" $ }} {{ .port }}
+   then connect your client to 127.0.0.1:{{ .port }}
+{{- end }}
+{{- end }}
+   Sharing: {{ .Values.sdrangel.remoteTcp.hwType | default .Values.sdrangel.remoteTcp.serial }}. The protocol has no authentication, and clients can retune the SDR.
+{{- end }}

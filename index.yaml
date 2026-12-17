@@ -17,6 +17,61 @@ entries:
   sdrangel:
   - annotations:
       artifacthub.io/changes: |
+        - kind: added
+          description: Separate <release>-remote-tcp Service (sdrangel.remoteTcp.service) so the Remote TCP sink can go on the LAN without exposing the REST API
+        - kind: changed
+          description: The REST API Service no longer carries the Remote TCP port
+        - kind: added
+          description: networkPolicy.remoteTcpFrom to restrict who can reach the Remote TCP sink
+        - kind: changed
+          description: Startup probe allows 5 minutes, covering FFTW planning without a wisdom file
+        - kind: added
+          description: README covers sharing one MetalLB IP between MCP and Remote TCP, FFTW wisdom timings, the Remote TCP protocol setting and creating Secrets for Argo CD
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: f4exb06/sdrangelsrv:v8.2.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.2.0
+    created: "2026-12-17T23:09:42.819418717Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: 3eab7a995620c7ef8c82e8d6a7b15b317d6baea7c512b6d22352ae62556740b7
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.3.0/sdrangel-0.3.0.tgz
+    version: 0.3.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: fixed
           description: Ingress hosts without paths rendered an empty paths list that the API server rejects; they now default to "/"
         - kind: fixed
@@ -147,4 +202,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T21:38:27.042691546Z"
+generated: "2026-12-17T23:09:42.819511199Z"

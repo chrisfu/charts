@@ -1,0 +1,255 @@
+{{- include "sdrangel.validate" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sdrangel.fullname" . }}
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # A USB SDR can only be opened by one process, and the settings volume is
+  # ReadWriteOnce: always exactly one replica, replaced rather than rolled.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- if .Values.mcp.enabled }}
+        checksum/mcp-configurator: {{ include (print $.Template.BasePath "/configmap-mcp.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "sdrangel.metaLabels" . | nindent 8 }}
+        {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "server") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- if .Values.hostNetwork }}
+      hostNetwork: true
+      {{- end }}
+      {{- if or .Values.dnsPolicy .Values.hostNetwork }}
+      dnsPolicy: {{ .Values.dnsPolicy | default "ClusterFirstWithHostNet" }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: sdrangelsrv
+          image: {{ include "sdrangel.serverImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image's /start.sh needs an interactive TTY, so run the server directly.
+          command:
+            - /opt/install/sdrangel/bin/sdrangelsrv
+          args:
+            # Bind every interface: the gateway and the in-pod MCP server both
+            # reach the API, and the image cannot know the pod IP in advance.
+            - --api-address
+            - 0.0.0.0
+            - --api-port
+            - {{ .Values.sdrangel.apiPort | quote }}
+            {{- with .Values.sdrangel.fftwWisdomFile }}
+            - --fftwf-wisdom
+            - {{ . | quote }}
+            {{- end }}
+            {{- if .Values.sdrangel.startOnLaunch }}
+            - --start
+            {{- end }}
+            {{- if .Values.sdrangel.scratch }}
+            - --scratch
+            {{- end }}
+            {{- if .Values.sdrangel.soapy }}
+            - --soapy
+            {{- end }}
+            {{- with .Values.sdrangel.remoteTcp }}
+            {{- if .enabled }}
+            - --remote-tcp
+            - --remote-tcp-port
+            - {{ .port | quote }}
+            {{- with .hwType }}
+            - --remote-tcp-hwtype
+            - {{ . | quote }}
+            {{- end }}
+            {{- with .serial }}
+            - --remote-tcp-serial
+            - {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- range .Values.sdrangel.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            # Set by the image's start script, needed by SDRplay and XTRX support.
+            - name: LD_LIBRARY_PATH
+              value: /opt/install/libsdrplay/lib:/opt/install/xtrx-images/lib
+            {{- with .Values.sdrangel.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: api
+              containerPort: {{ .Values.sdrangel.apiPort }}
+              protocol: TCP
+            {{- if .Values.mcp.enabled }}
+            - name: mcp
+              containerPort: {{ .Values.mcp.port }}
+              protocol: TCP
+            {{- end }}
+            {{- if .Values.sdrangel.remoteTcp.enabled }}
+            - name: remote-tcp
+              containerPort: {{ .Values.sdrangel.remoteTcp.port }}
+              protocol: TCP
+            {{- end }}
+            {{- range .Values.service.extraPorts }}
+            - name: {{ .name }}
+              containerPort: {{ .targetPort | default .port }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- $securityContext := deepCopy (.Values.securityContext | default dict) }}
+          {{- if and .Values.usb.enabled .Values.usb.privileged }}
+          {{- $_ := set $securityContext "privileged" true }}
+          {{- else if not (hasKey $securityContext "allowPrivilegeEscalation") }}
+          {{- /* The image grants passwordless sudo: stop it being usable. */}}
+          {{- $_ := set $securityContext "allowPrivilegeEscalation" false }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $securityContext | nindent 12 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /home/sdr/.config
+            - name: captures
+              mountPath: /home/sdr/Documents/SDRangel/captures
+            {{- if .Values.usb.enabled }}
+            - name: usb
+              mountPath: /dev/bus/usb
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp-configurator
+          # Same image as the server: it already has python3, so nothing extra is pulled.
+          image: {{ include "sdrangel.serverImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - python3
+            - -u
+            - /scripts/mcp-configurator.py
+          env:
+            - name: SDRANGEL_API
+              value: {{ printf "http://127.0.0.1:%v" .Values.sdrangel.apiPort | quote }}
+            - name: MCP_ADDRESS
+              value: "0.0.0.0"
+            - name: MCP_PORT
+              value: {{ .Values.mcp.port | quote }}
+            - name: MCP_CAPTURE_DIR
+              value: {{ .Values.mcp.captureDir | quote }}
+            - name: INTERVAL
+              value: {{ .Values.mcp.configurator.interval | quote }}
+            {{- if .Values.mcp.auth.enabled }}
+            - name: MCP_TOKEN_FILE
+              value: /secrets/mcp/token
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with .Values.mcp.configurator.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: mcp-configurator
+              mountPath: /scripts
+              readOnly: true
+            {{- if .Values.mcp.auth.enabled }}
+            # Mounted as a file (not an env var) so token rotations apply without a restart.
+            - name: mcp-token
+              mountPath: /secrets/mcp
+              readOnly: true
+            {{- end }}
+        {{- end }}
+      volumes:
+        - name: config
+          {{- if .Values.persistence.config.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.config.existingClaim | default (printf "%s-config" (include "sdrangel.fullname" .)) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: captures
+          {{- if .Values.persistence.captures.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.captures.existingClaim | default (printf "%s-captures" (include "sdrangel.fullname" .)) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.usb.enabled }}
+        - name: usb
+          hostPath:
+            path: {{ .Values.usb.hostPath }}
+            type: Directory
+        {{- end }}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp-configurator
+          configMap:
+            name: {{ include "sdrangel.mcpFullname" . }}-configurator
+            defaultMode: 0555
+        {{- if .Values.mcp.auth.enabled }}
+        - name: mcp-token
+          secret:
+            secretName: {{ include "sdrangel.mcpSecretName" . }}
+            items:
+              - key: {{ include "sdrangel.mcpSecretKey" . }}
+                path: token
+        {{- end }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

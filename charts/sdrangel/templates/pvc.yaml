@@ -1,0 +1,31 @@
+{{- range $name, $p := dict "config" .Values.persistence.config "captures" .Values.persistence.captures }}
+{{- if and $p.enabled (not $p.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "sdrangel.fullname" $ }}-{{ $name }}
+  labels:
+    {{- include "sdrangel.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: server
+  annotations:
+    # Keep settings and recordings if the release is uninstalled.
+    helm.sh/resource-policy: keep
+    {{- with $p.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  accessModes:
+    {{- toYaml $p.accessModes | nindent 4 }}
+  {{- if $p.storageClass }}
+  {{- if eq "-" $p.storageClass }}
+  storageClassName: ""
+  {{- else }}
+  storageClassName: {{ $p.storageClass | quote }}
+  {{- end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size | quote }}
+{{- end }}
+{{- end }}

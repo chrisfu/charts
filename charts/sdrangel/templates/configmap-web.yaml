@@ -1,0 +1,83 @@
+{{- if .Values.web.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdrangel.webFullname" . }}
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+data:
+  default.conf: |
+    server {
+      listen {{ .Values.web.gateway.port }};
+      server_tokens off;
+      root /usr/share/nginx/html;
+
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "SAMEORIGIN" always;
+      add_header Referrer-Policy "same-origin" always;
+
+      {{- if .Values.web.auth.enabled }}
+      auth_basic "SDRangel";
+      auth_basic_user_file /etc/nginx/auth/htpasswd;
+      {{- end }}
+
+      # Unauthenticated health check for probes.
+      location = /healthz {
+        auth_basic off;
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+      }
+
+      # SDRangelCli single page app.
+      location / {
+        try_files $uri $uri/ /index.html;
+      }
+
+      location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+      }
+
+      # SDRangel REST API on the same origin, so the browser never talks to
+      # port {{ .Values.service.port }} directly and HTTPS ingress works without mixed content.
+      location /sdrangel {
+        proxy_pass http://{{ include "sdrangel.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # Do not pass the browser's basic auth credentials on to SDRangel.
+        proxy_set_header Authorization "";
+        proxy_read_timeout 300s;
+        client_max_body_size {{ .Values.web.gateway.clientMaxBodySize }};
+      }
+      {{- with .Values.web.gateway.extraConfig }}
+
+      {{- tpl . $ | nindent 6 }}
+      {{- end }}
+    }
+  patch-sdrangelcli.sh: |
+    #!/bin/sh
+    # Copy the built SDRangelCli app into the gateway's web root and, if
+    # enabled, point it at the same-origin API proxy.
+    set -eu
+    cp -R /opt/build/dist/sdrangelcli/. /www/
+    {{- if .Values.web.patchApiUrl }}
+    for f in /www/main*.js; do
+      sed -i \
+        -e 's|"http://"+window.location.hostname+":8091/sdrangel"|window.location.origin+"/sdrangel"|g' \
+        -e 's|"http://127.0.0.1:8091/sdrangel"|window.location.origin+"/sdrangel"|g' \
+        "$f"
+    done
+    if grep -q 'window.location.origin+"/sdrangel"' /www/main*.js; then
+      echo "SDRangelCli will use the same-origin API at /sdrangel"
+    else
+      echo "WARNING: could not patch this SDRangelCli version." >&2
+      echo "WARNING: in the UI, set the API URL to https://<your host>/sdrangel by hand." >&2
+    fi
+    {{- end }}
+{{- end }}

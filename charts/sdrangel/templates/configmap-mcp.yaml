@@ -1,0 +1,12 @@
+{{- if .Values.mcp.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdrangel.mcpFullname" . }}-configurator
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+data:
+  mcp-configurator.py: |
+    {{- .Files.Get "files/mcp-configurator.py" | nindent 4 }}
+{{- end }}

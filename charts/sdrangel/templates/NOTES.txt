@@ -1,0 +1,81 @@
+SDRangel {{ .Chart.AppVersion }} (sdrangelsrv) is deploying as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Watch it start:
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+Check that sdrangelsrv can see your SDR (receive devices):
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "sdrangel.fullname" . }} -c sdrangelsrv -- \
+    python3 -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:{{ .Values.sdrangel.apiPort }}/sdrangel/devices?direction=0').read().decode())"
+{{- if not .Values.nodeSelector }}{{ if not .Values.affinity }}{{ if .Values.usb.enabled }}
+
+NOTE: no nodeSelector or affinity is set. If your SDR is plugged into one
+      particular node, pin the pod to it (see the README "Scheduling" section).
+{{- end }}{{ end }}{{ end }}
+
+1. REST API
+   ClusterIP only{{ if ne .Values.service.type "ClusterIP" }} ... except you set service.type={{ .Values.service.type }}.
+   WARNING: the SDRangel REST API has no authentication. Anyone who can reach it controls your radio{{ end }}.
+{{- if .Values.hostNetwork }}
+   WARNING: hostNetwork=true binds the unauthenticated REST API{{ if .Values.mcp.enabled }} and the MCP server{{ end }}
+            to every interface of the node.
+{{- end }}
+{{- if .Values.web.enabled }}
+
+2. Web UI (SDRangelCli)
+{{- if .Values.web.ingress.enabled }}
+{{- range .Values.web.ingress.hosts }}
+   http{{ if $.Values.web.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else if eq .Values.web.service.type "LoadBalancer" }}
+   kubectl -n {{ .Release.Namespace }} get svc {{ include "sdrangel.webFullname" . }}   # open http://<EXTERNAL-IP>:{{ .Values.web.service.port }}/
+{{- else if eq .Values.web.service.type "NodePort" }}
+   kubectl -n {{ .Release.Namespace }} get svc {{ include "sdrangel.webFullname" . }}   # open http://<node-ip>:<node-port>/
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "sdrangel.webFullname" . }} 8080:{{ .Values.web.service.port }}
+   then open http://127.0.0.1:8080/
+{{- end }}
+{{- if .Values.web.auth.enabled }}
+{{- if .Values.web.auth.existingSecret }}
+   Log in with a user from Secret "{{ .Values.web.auth.existingSecret }}".
+{{- else }}
+   Username: {{ .Values.web.auth.username }}
+   Password: kubectl -n {{ .Release.Namespace }} get secret {{ include "sdrangel.webAuthSecretName" . }} -o jsonpath='{.data.password}' | base64 -d; echo
+{{- end }}
+{{- else }}
+   WARNING: web.auth.enabled=false. The web UI controls your radio. Make sure
+            something in front of it authenticates users.
+{{- end }}
+{{- if .Values.web.patchApiUrl }}
+   The UI is pre-set to use the API at <this page's address>/sdrangel. Just click "Validate".
+{{- end }}
+{{- end }}
+{{- if .Values.mcp.enabled }}
+
+3. MCP server (for Claude Desktop and other MCP clients)
+{{- if .Values.mcp.ingress.enabled }}
+{{- range .Values.mcp.ingress.hosts }}
+   http{{ if $.Values.mcp.ingress.tls }}s{{ end }}://{{ .host }}/mcp
+{{- end }}
+   REMINDER: keep this ingress on your LAN only, with an IP allowlist. Never publish it.
+{{- else if eq .Values.mcp.service.type "LoadBalancer" }}
+   kubectl -n {{ .Release.Namespace }} get svc {{ include "sdrangel.mcpFullname" . }}   # http://<EXTERNAL-IP>:{{ .Values.mcp.service.port }}/mcp
+{{- if not .Values.mcp.service.loadBalancerSourceRanges }}
+   WARNING: mcp.service.loadBalancerSourceRanges is empty. Restrict it to your LAN.
+{{- end }}
+{{- else if eq .Values.mcp.service.type "NodePort" }}
+   kubectl -n {{ .Release.Namespace }} get svc {{ include "sdrangel.mcpFullname" . }}   # http://<node-ip>:<node-port>/mcp
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "sdrangel.mcpFullname" . }} {{ .Values.mcp.service.port }}
+   then use http://127.0.0.1:{{ .Values.mcp.service.port }}/mcp
+{{- end }}
+{{- if .Values.mcp.auth.enabled }}
+   Bearer token:
+     kubectl -n {{ .Release.Namespace }} get secret {{ include "sdrangel.mcpSecretName" . }} -o jsonpath='{.data.{{ include "sdrangel.mcpSecretKey" . }}}' | base64 -d; echo
+{{- else }}
+   WARNING: the MCP server has no bearer token.
+{{- end }}
+   Sidecar status:
+     kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "sdrangel.fullname" . }} -c mcp-configurator
+   Claude Desktop setup: see "Connecting Claude Desktop" in the chart README.
+   An MCP client can change ANYTHING in SDRangel, including transmitting. Keep it off the internet.
+{{- end }}

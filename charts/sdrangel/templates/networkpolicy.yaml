@@ -1,0 +1,74 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sdrangel.fullname" . }}
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "server") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    # REST API: the web gateway, the helm test pod, plus any extra peers.
+    - ports:
+        - port: api
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "web") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "test") | nindent 14 }}
+        {{- with .Values.networkPolicy.apiFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    {{- if and .Values.mcp.enabled .Values.networkPolicy.mcpFrom }}
+    # MCP server: only the peers you list (e.g. your LAN).
+    - ports:
+        - port: mcp
+          protocol: TCP
+      from:
+        {{- toYaml .Values.networkPolicy.mcpFrom | nindent 8 }}
+    {{- end }}
+    {{- if or .Values.sdrangel.remoteTcp.enabled .Values.service.extraPorts }}
+    # Remote TCP sink and extra ports: anywhere.
+    - ports:
+        {{- if .Values.sdrangel.remoteTcp.enabled }}
+        - port: remote-tcp
+          protocol: TCP
+        {{- end }}
+        {{- range .Values.service.extraPorts }}
+        - port: {{ .name }}
+          protocol: {{ .protocol | default "TCP" }}
+        {{- end }}
+    {{- end }}
+{{- if .Values.web.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sdrangel.webFullname" . }}
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "web") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: http
+          protocol: TCP
+      {{- with .Values.networkPolicy.webFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

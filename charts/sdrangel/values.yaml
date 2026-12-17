@@ -52,7 +52,7 @@ sdrangel:
   remoteTcp:
     # -- Start the Remote TCP sink (`--remote-tcp`).
     enabled: false
-    # -- Remote TCP sink port.
+    # -- Port the Remote TCP sink listens on inside the pod.
     port: 1234
     # -- Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`.
     # Required unless `serial` is set: sdrangelsrv will not start with neither.
@@ -60,6 +60,26 @@ sdrangel:
     # -- Serial number of the device to share. Required unless `hwType` is set;
     # use it to pick one of several devices of the same type.
     serial: ""
+    ## Service for the Remote TCP sink, separate from the REST API so you can
+    ## put it on your LAN without exposing the API. Like the API, the Remote
+    ## TCP protocol has no authentication, and a client can retune the SDR:
+    ## keep it on your LAN. To share one LoadBalancer IP with the MCP server
+    ## (MetalLB), see the README.
+    service:
+      # -- Remote TCP service type, e.g. `LoadBalancer` for SDR++/GQRX clients on your LAN.
+      type: ClusterIP
+      # -- Remote TCP service port.
+      port: 1234
+      # -- Node port when type is NodePort.
+      nodePort: ""
+      # -- Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation).
+      loadBalancerIP: ""
+      # -- Only accept connections from these CIDRs, e.g. your LAN.
+      loadBalancerSourceRanges: []
+      # -- `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client.
+      externalTrafficPolicy: ""
+      # -- Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`.
+      annotations: {}
   # -- Extra command-line arguments for sdrangelsrv.
   extraArgs: []
   # -- Extra environment variables for the sdrangelsrv container.
@@ -161,13 +181,16 @@ priorityClassName: ""
 # -- Grace period so SDRangel can save its settings on shutdown.
 terminationGracePeriodSeconds: 30
 
-# -- Startup probe for sdrangelsrv. Device enumeration can be slow with many USB devices attached.
+# -- Startup probe for sdrangelsrv. Allows 5 minutes: without an FFTW wisdom
+# file, SDRangel blocks its API for about 2 minutes per FFT size it plans at
+# startup (see the README).
 startupProbe:
   httpGet:
     path: /sdrangel
     port: api
   periodSeconds: 5
-  failureThreshold: 36
+  timeoutSeconds: 5
+  failureThreshold: 60
 # -- Liveness probe for sdrangelsrv.
 livenessProbe:
   tcpSocket:
@@ -250,14 +273,14 @@ mcp:
     port: 8092
     # -- Node port when type is NodePort.
     nodePort: ""
-    # -- Request a specific load balancer IP (if your implementation supports it).
+    # -- Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation).
     loadBalancerIP: ""
     # -- Only accept connections from these CIDRs, e.g. your LAN. Strongly recommended.
     loadBalancerSourceRanges: []
     #  - 192.168.1.0/24
     # -- `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client.
     externalTrafficPolicy: ""
-    # -- Service annotations, e.g. `metallb.universe.tf/loadBalancerIPs`.
+    # -- Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`.
     annotations: {}
   ## Ingress for the MCP server. Prefer the LoadBalancer route above. If you use
   ## an ingress, restrict it to your LAN with your controller's IP allowlist (see
@@ -371,7 +394,7 @@ web:
     port: 80
     # -- Node port when type is NodePort.
     nodePort: ""
-    # -- Request a specific load balancer IP.
+    # -- Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation).
     loadBalancerIP: ""
     # -- Only accept connections from these CIDRs.
     loadBalancerSourceRanges: []
@@ -413,6 +436,11 @@ networkPolicy:
   #  - namespaceSelector:
   #      matchLabels:
   #        kubernetes.io/metadata.name: ingress-nginx
+  # -- Peers allowed to reach the Remote TCP sink. Empty allows everyone; set
+  # your LAN, because the protocol has no authentication.
+  remoteTcpFrom: []
+  #  - ipBlock:
+  #      cidr: 192.168.1.0/24
   # -- Peers allowed to reach the web gateway. Empty allows everyone (it is password protected).
   webFrom: []
 

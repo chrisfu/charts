@@ -144,3 +144,26 @@ Guard rails: refuse configurations that would expose the radio without auth.
 {{- fail "Set either web.auth.password or web.auth.existingSecret, not both." }}
 {{- end }}
 {{- end }}
+
+{{/*
+Spec fields shared by the Services that can be exposed on the LAN (MCP,
+Remote TCP, web): type plus the LoadBalancer/NodePort options, rendered only
+for the types they apply to. Call with the service values block.
+*/}}
+{{- define "sdrangel.exposedServiceSpec" -}}
+type: {{ .type }}
+{{- if and .loadBalancerIP (eq .type "LoadBalancer") }}
+loadBalancerIP: {{ .loadBalancerIP }}
+{{- end }}
+{{- if and .loadBalancerSourceRanges (eq .type "LoadBalancer") }}
+loadBalancerSourceRanges:
+  {{- toYaml .loadBalancerSourceRanges | nindent 2 }}
+{{- end }}
+{{- if and .externalTrafficPolicy (has .type (list "LoadBalancer" "NodePort")) }}
+externalTrafficPolicy: {{ .externalTrafficPolicy }}
+{{- end }}
+{{- end }}
+
+{{- define "sdrangel.remoteTcpFullname" -}}
+{{- printf "%s-remote-tcp" (include "sdrangel.fullname" .) }}
+{{- end }}

@@ -1,6 +1,6 @@
 # SDRangel
 
-![Version: 0.2.0](https://img.shields.io/badge/Version-0.2.0-informational?style=flat-square)
+![Version: 0.3.0](https://img.shields.io/badge/Version-0.3.0-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ![AppVersion: 8.2.0](https://img.shields.io/badge/AppVersion-8.2.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
@@ -346,7 +346,7 @@ mcp:
   service:
     type: LoadBalancer
     annotations:
-      metallb.universe.tf/loadBalancerIPs: 192.168.1.240   # MetalLB: a fixed address to configure Claude with
+      metallb.io/loadBalancerIPs: 192.168.1.240   # MetalLB: a fixed address to configure Claude with
     loadBalancerSourceRanges:
       - 192.168.1.0/24          # your LAN only
     externalTrafficPolicy: Local  # keep client IPs so the source ranges really apply
@@ -422,7 +422,53 @@ kubectl -n sdr exec deploy/sdrangel -c sdrangelsrv -- python3 -c \
 
 Use the `hwType` and `serial` from the line for your physical SDR. Built-in virtual sources such as `FileInput`, `TestSource` and `RemoteInput` are listed too.
 
-SDR++, GQRX, another SDRangel, or any other `rtl_tcp` client can then connect to port 1234 of the `sdrangel` Service. Expose it on your LAN with `service.type`, or use `kubectl port-forward`. Note that `service.type` also exposes the REST API; see below.
+The sink gets its own Service, `<release>-remote-tcp`, separate from the REST API, so putting it on your LAN never exposes the API. It's ClusterIP by default. To reach it from SDR++, GQRX or another SDRangel on your LAN:
+
+```yaml
+sdrangel:
+  remoteTcp:
+    enabled: true
+    hwType: LimeSDR
+    service:
+      type: LoadBalancer
+      loadBalancerSourceRanges: [192.168.1.0/24]   # your LAN only
+      externalTrafficPolicy: Local
+```
+
+Like the REST API, the Remote TCP protocol has **no authentication**, and a connected client can retune the SDR. That also changes what the web UI and Claude are hearing. Keep it on your LAN, and with `networkPolicy.enabled` set `networkPolicy.remoteTcpFrom` to your LAN as well.
+
+**Protocol:** the sink speaks SDRangel's own protocol (`SDRA`) by default, which SDRangel's Remote TCP Input understands. Plain `rtl_tcp` clients such as SDR++ and GQRX need the `RTL0` protocol. Set the channel's `protocol` to `0` in the web UI, or ask Claude over MCP.
+
+### Share one LAN IP between the MCP server and Remote TCP (MetalLB)
+
+The MCP server (port 8092) and the Remote TCP sink (port 1234) can share a single LoadBalancer IP, so they don't use up two LAN addresses. With MetalLB, give both Services the same sharing key and the same requested IP:
+
+```yaml
+mcp:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Local
+    loadBalancerSourceRanges: [192.168.1.0/24]
+    annotations:
+      metallb.io/allow-shared-ip: sdrangel
+      metallb.io/loadBalancerIPs: 192.168.1.244
+
+sdrangel:
+  remoteTcp:
+    enabled: true
+    hwType: LimeSDR
+    service:
+      type: LoadBalancer
+      externalTrafficPolicy: Local
+      loadBalancerSourceRanges: [192.168.1.0/24]
+      annotations:
+        metallb.io/allow-shared-ip: sdrangel
+        metallb.io/loadBalancerIPs: 192.168.1.244
+```
+
+MetalLB's rules for sharing: the same `allow-shared-ip` value, no port used twice, and, with `externalTrafficPolicy: Local`, Services that select the same pods. Both of these point at the sdrangelsrv pod, so `Local` works and the source ranges see real client IPs. MetalLB 0.14 and later prefer these `metallb.io/` annotations; the older `metallb.universe.tf/` names still work but are deprecated.
+
+> **k3s users:** if MetalLB serves your LoadBalancers, start the k3s servers with `--disable=servicelb`, or put `disable: [servicelb]` in `/etc/rancher/k3s/config.yaml`. Otherwise k3s's built-in ServiceLB also handles every LoadBalancer Service. It opens the port on every node's own IP, bypassing `loadBalancerSourceRanges`, and fights MetalLB over the Service's address.
 
 ### Persistent recordings on NFS
 
@@ -555,17 +601,26 @@ claude mcp add --transport http sdrangel http://192.168.1.240:8092/mcp \
 
 ## Tuning and operations
 
-### FFTW wisdom (recommended on Raspberry Pi and RK1)
+### FFTW wisdom (strongly recommended)
 
-Pre-computed FFTW "wisdom" speeds up SDRangel's FFTs noticeably on small ARM boards. Generate it once, on the target node, into the persistent settings volume. It can take a long while:
+Without a wisdom file, SDRangel benchmarks FFT algorithms the first time it needs each FFT size. On arm64 that takes about **two minutes per size**, and **the REST API, web UI and MCP server all stop responding meanwhile**. You see it at startup as soon as a device set is created (e.g. by Remote TCP or `startOnLaunch`), and again whenever a channel needs a new FFT size. The server log shows `no FFTW wisdom file`, followed by `creating FFTW plan (n=1024,forward) took 125162 ms`.
+
+A wisdom file makes planning instant (1 ms instead of 125 seconds in testing). Generate it once into the persistent settings volume. It takes about two minutes per size, so expect around half an hour for the set below. Run it in the background so a dropped `kubectl` session doesn't stop it:
 
 ```bash
-kubectl -n sdr exec deploy/sdrangel -c sdrangelsrv -- \
-  fftwf-wisdom -n -o /home/sdr/.config/fftw-wisdom \
-  128 256 512 1024 2048 4096 b128 b256 b512 b1024 b2048 b4096
+kubectl -n sdr exec deploy/sdrangel -c sdrangelsrv -- sh -c 'nohup sh -c "\
+  fftwf-wisdom -n -o /home/sdr/.config/fftw-wisdom.new \
+    128 256 512 1024 2048 4096 b128 b256 b512 b1024 b2048 b4096 && \
+  mv /home/sdr/.config/fftw-wisdom.new /home/sdr/.config/fftw-wisdom" \
+  > /tmp/fftw-wisdom.log 2>&1 &'
+# Done when this file exists:
+kubectl -n sdr exec deploy/sdrangel -c sdrangelsrv -- ls -l /home/sdr/.config/fftw-wisdom
+
 helm upgrade sdrangel chrisfu/sdrangel -n sdr --reuse-values \
   --set sdrangel.fftwWisdomFile=/home/sdr/.config/fftw-wisdom
 ```
+
+Use the default PATIENT mode as shown. Wisdom made with the faster `-m` (MEASURE) mode is ignored, because SDRangel plans in PATIENT mode. If the pod restarts while generation is running, it stops; run it again.
 
 ### Starting devices automatically
 
@@ -592,6 +647,7 @@ DSP load grows with sample rate and channel count. Start with something like `re
 | MCP returns `401` | Check that the token matches the Secret. Use `Authorization: Bearer <token>`. |
 | MCP refuses connections | `kubectl logs -n sdr deploy/sdrangel -c mcp-configurator`. Check `networkPolicy.mcpFrom` and `loadBalancerSourceRanges`, and whether the load balancer preserves client IPs (`externalTrafficPolicy: Local`). |
 | ALSA/PulseAudio warnings in the logs | Harmless. Headless SDRangel needs no local sound card. Use the Remote Sink or audio-over-UDP features to send audio elsewhere. |
+| API, web UI and MCP stop responding for minutes (MCP sidecar logs `waiting for SDRangel: timed out`) | SDRangel is planning FFTs without a wisdom file. Generate one; see [FFTW wisdom](#fftw-wisdom-strongly-recommended). |
 | Settings lost after a restart | Keep `persistence.config.enabled=true`, and give SDRangel time to save (`terminationGracePeriodSeconds`). It only saves on a clean shutdown. |
 
 ## Parameters
@@ -620,9 +676,16 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | sdrangel.soapy | bool | `false` | Enable SoapySDR device support (`--soapy`). |
 | sdrangel.fftwWisdomFile | string | `""` | Path inside the container to an FFTW wisdom file (`-w`). Generating one speeds up FFTs on small ARM boards. See the README. |
 | sdrangel.remoteTcp.enabled | bool | `false` | Start the Remote TCP sink (`--remote-tcp`). |
-| sdrangel.remoteTcp.port | int | `1234` | Remote TCP sink port. |
+| sdrangel.remoteTcp.port | int | `1234` | Port the Remote TCP sink listens on inside the pod. |
 | sdrangel.remoteTcp.hwType | string | `""` | Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`. Required unless `serial` is set: sdrangelsrv will not start with neither. |
 | sdrangel.remoteTcp.serial | string | `""` | Serial number of the device to share. Required unless `hwType` is set; use it to pick one of several devices of the same type. |
+| sdrangel.remoteTcp.service.type | string | `"ClusterIP"` | Remote TCP service type, e.g. `LoadBalancer` for SDR++/GQRX clients on your LAN. |
+| sdrangel.remoteTcp.service.port | int | `1234` | Remote TCP service port. |
+| sdrangel.remoteTcp.service.nodePort | string | `""` | Node port when type is NodePort. |
+| sdrangel.remoteTcp.service.loadBalancerIP | string | `""` | Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation). |
+| sdrangel.remoteTcp.service.loadBalancerSourceRanges | list | `[]` | Only accept connections from these CIDRs, e.g. your LAN. |
+| sdrangel.remoteTcp.service.externalTrafficPolicy | string | `""` | `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client. |
+| sdrangel.remoteTcp.service.annotations | object | `{}` | Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`. |
 | sdrangel.extraArgs | list | `[]` | Extra command-line arguments for sdrangelsrv. |
 | sdrangel.extraEnv | list | `[]` | Extra environment variables for the sdrangelsrv container. |
 | usb.enabled | bool | `true` | Mount the node's USB bus into the pod. |
@@ -640,7 +703,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | affinity | object | `{}` | Affinity rules for sdrangelsrv. |
 | priorityClassName | string | `""` | Priority class name for sdrangelsrv. |
 | terminationGracePeriodSeconds | int | `30` | Grace period so SDRangel can save its settings on shutdown. |
-| startupProbe | object | `{"failureThreshold":36,"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":5}` | Startup probe for sdrangelsrv. Device enumeration can be slow with many USB devices attached. |
+| startupProbe | object | `{"failureThreshold":60,"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":5,"timeoutSeconds":5}` | Startup probe for sdrangelsrv. Allows 5 minutes: without an FFTW wisdom file, SDRangel blocks its API for about 2 minutes per FFT size it plans at startup (see the README). |
 | livenessProbe | object | `{"failureThreshold":3,"periodSeconds":30,"tcpSocket":{"port":"api"},"timeoutSeconds":5}` | Liveness probe for sdrangelsrv. |
 | readinessProbe | object | `{"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":15,"timeoutSeconds":5}` | Readiness probe for sdrangelsrv. |
 | extraVolumes | list | `[]` | Extra volumes for the sdrangelsrv pod. |
@@ -675,7 +738,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | mcp.port | int | `8092` | Port the MCP server listens on inside the pod. |
 | mcp.captureDir | string | `"/home/sdr/Documents/SDRangel/captures"` | Directory MCP recordings are written to. Matches `persistence.captures`. |
 | mcp.auth.enabled | bool | `true` | Require a bearer token. Can only be disabled while the MCP server stays ClusterIP with no ingress (e.g. for `kubectl port-forward` only). |
-| mcp.auth.token | string | `""` | Bearer token. Leave empty to generate a random one (kept across `helm upgrade`). Set it, or use `existingSecret`, with Argo CD. |
+| mcp.auth.token | string | `""` | Bearer token. Leave empty to generate a random one (kept across `helm upgrade`). With Argo CD, set it or use `existingSecret`: see the README. |
 | mcp.auth.existingSecret | string | `""` | Use an existing Secret for the token instead. |
 | mcp.auth.existingSecretKey | string | `"token"` | Key in the existing Secret that holds the token. |
 | mcp.configurator.interval | int | `30` | Seconds between checks that the MCP server is present, configured and running. |
@@ -683,10 +746,10 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | mcp.service.type | string | `"ClusterIP"` | MCP service type. For Claude Desktop on your LAN, use `LoadBalancer` (MetalLB, k3s ServiceLB, ...) together with `loadBalancerSourceRanges`. |
 | mcp.service.port | int | `8092` | MCP service port. |
 | mcp.service.nodePort | string | `""` | Node port when type is NodePort. |
-| mcp.service.loadBalancerIP | string | `""` | Request a specific load balancer IP (if your implementation supports it). |
+| mcp.service.loadBalancerIP | string | `""` | Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation). |
 | mcp.service.loadBalancerSourceRanges | list | `[]` | Only accept connections from these CIDRs, e.g. your LAN. Strongly recommended. |
 | mcp.service.externalTrafficPolicy | string | `""` | `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client. |
-| mcp.service.annotations | object | `{}` | Service annotations, e.g. `metallb.universe.tf/loadBalancerIPs`. |
+| mcp.service.annotations | object | `{}` | Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`. |
 | mcp.ingress.enabled | bool | `false` | Create an Ingress for the MCP server. |
 | mcp.ingress.className | string | `""` | IngressClass name. |
 | mcp.ingress.annotations | object | `{}` | Ingress annotations. Put your controller's IP allowlist here. |
@@ -712,7 +775,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | web.gateway.resources | object | `{"limits":{"memory":"64Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the nginx gateway. |
 | web.auth.enabled | bool | `true` | Require a username and password. Only disable this if something in front (e.g. an oauth2-proxy-protected ingress) already authenticates. |
 | web.auth.username | string | `"admin"` | Username. |
-| web.auth.password | string | `""` | Password. Leave empty to generate a random one (kept across `helm upgrade`). Set it, or use `existingSecret`, with Argo CD. |
+| web.auth.password | string | `""` | Password. Leave empty to generate a random one (kept across `helm upgrade`). With Argo CD, set it or use `existingSecret`: see the README. |
 | web.auth.existingSecret | string | `""` | Use an existing Secret holding an htpasswd file instead (bcrypt or SHA-512 crypt; allows several users). |
 | web.auth.existingSecretKey | string | `"htpasswd"` | Key in the existing Secret holding the htpasswd file. |
 | web.podAnnotations | object | `{}` | Annotations for the web pod. |
@@ -725,7 +788,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | web.service.type | string | `"ClusterIP"` | Web service type. |
 | web.service.port | int | `80` | Web service port. |
 | web.service.nodePort | string | `""` | Node port when type is NodePort. |
-| web.service.loadBalancerIP | string | `""` | Request a specific load balancer IP. |
+| web.service.loadBalancerIP | string | `""` | Request a specific load balancer IP (deprecated in Kubernetes; prefer your load balancer's annotation). |
 | web.service.loadBalancerSourceRanges | list | `[]` | Only accept connections from these CIDRs. |
 | web.service.externalTrafficPolicy | string | `""` | External traffic policy. |
 | web.service.annotations | object | `{}` | Service annotations. |
@@ -742,6 +805,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | networkPolicy.enabled | bool | `false` | Create NetworkPolicies for sdrangelsrv and the web gateway. |
 | networkPolicy.apiFrom | list | `[]` | Extra peers allowed to reach the REST API. The web gateway is always allowed. |
 | networkPolicy.mcpFrom | list | `[]` | Peers allowed to reach the MCP server, e.g. your LAN. Empty denies everything except the pod itself, which suits `kubectl port-forward`. |
+| networkPolicy.remoteTcpFrom | list | `[]` | Peers allowed to reach the Remote TCP sink. Empty allows everyone; set your LAN, because the protocol has no authentication. |
 | networkPolicy.webFrom | list | `[]` | Peers allowed to reach the web gateway. Empty allows everyone (it is password protected). |
 | tests.image | object | `{"repository":"busybox","tag":"1.37"}` | Image for the test pod (needs `wget`). |
 

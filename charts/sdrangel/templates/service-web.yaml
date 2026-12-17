@@ -12,17 +12,7 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .type }}
-  {{- if and .loadBalancerIP (eq .type "LoadBalancer") }}
-  loadBalancerIP: {{ .loadBalancerIP }}
-  {{- end }}
-  {{- if and .loadBalancerSourceRanges (eq .type "LoadBalancer") }}
-  loadBalancerSourceRanges:
-    {{- toYaml .loadBalancerSourceRanges | nindent 4 }}
-  {{- end }}
-  {{- if and .externalTrafficPolicy (has .type (list "LoadBalancer" "NodePort")) }}
-  externalTrafficPolicy: {{ .externalTrafficPolicy }}
-  {{- end }}
+  {{- include "sdrangel.exposedServiceSpec" . | nindent 2 }}
   selector:
     {{- include "sdrangel.selectorLabels" (dict "ctx" $ "component" "web") | nindent 4 }}
   ports:

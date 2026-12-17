@@ -1,0 +1,27 @@
+{{- if .Values.sdrangel.remoteTcp.enabled }}
+{{- with .Values.sdrangel.remoteTcp.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sdrangel.remoteTcpFullname" $ }}
+  labels:
+    {{- include "sdrangel.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: remote-tcp
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- include "sdrangel.exposedServiceSpec" . | nindent 2 }}
+  selector:
+    {{- include "sdrangel.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
+  ports:
+    - name: remote-tcp
+      port: {{ .port }}
+      targetPort: remote-tcp
+      protocol: TCP
+      {{- if and .nodePort (has .type (list "LoadBalancer" "NodePort")) }}
+      nodePort: {{ .nodePort }}
+      {{- end }}
+{{- end }}
+{{- end }}

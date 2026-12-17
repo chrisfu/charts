@@ -5,7 +5,7 @@ description: >-
   with the optional SDRangelCli web UI behind an authenticating gateway and the
   optional built-in MCP server for AI assistants such as Claude.
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: "8.2.0"
 kubeVersion: ">=1.23.0-0"
 home: https://www.sdrangel.org
@@ -29,16 +29,16 @@ maintainers:
 annotations:
   artifacthub.io/license: GPL-3.0-or-later
   artifacthub.io/changes: |
-    - kind: fixed
-      description: Ingress hosts without paths rendered an empty paths list that the API server rejects; they now default to "/"
-    - kind: fixed
-      description: Fail at render time when Remote TCP is enabled without remoteTcp.hwType or remoteTcp.serial, instead of sdrangelsrv exiting
+    - kind: added
+      description: Separate <release>-remote-tcp Service (sdrangel.remoteTcp.service) so the Remote TCP sink can go on the LAN without exposing the REST API
     - kind: changed
-      description: Web password is hashed by an init container at pod start, so renders are deterministic and Argo CD stays in sync
+      description: The REST API Service no longer carries the Remote TCP port
     - kind: added
-      description: Ingress hosts accept plain hostname strings
+      description: networkPolicy.remoteTcpFrom to restrict who can reach the Remote TCP sink
+    - kind: changed
+      description: Startup probe allows 5 minutes, covering FFTW planning without a wisdom file
     - kind: added
-      description: PVCs carry argocd.argoproj.io/sync-options Delete=false so Argo CD keeps them on uninstall
+      description: README covers sharing one MetalLB IP between MCP and Remote TCP, FFTW wisdom timings, the Remote TCP protocol setting and creating Secrets for Argo CD
   artifacthub.io/images: |
     - name: sdrangelsrv
       image: f4exb06/sdrangelsrv:v8.2.0

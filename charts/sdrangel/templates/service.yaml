@@ -18,12 +18,6 @@ spec:
       port: {{ .Values.service.port }}
       targetPort: api
       protocol: TCP
-    {{- if .Values.sdrangel.remoteTcp.enabled }}
-    - name: remote-tcp
-      port: {{ .Values.sdrangel.remoteTcp.port }}
-      targetPort: remote-tcp
-      protocol: TCP
-    {{- end }}
     {{- range .Values.service.extraPorts }}
     - name: {{ .name }}
       port: {{ .port }}

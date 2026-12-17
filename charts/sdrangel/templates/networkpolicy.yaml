@@ -35,14 +35,20 @@ spec:
       from:
         {{- toYaml .Values.networkPolicy.mcpFrom | nindent 8 }}
     {{- end }}
-    {{- if or .Values.sdrangel.remoteTcp.enabled .Values.service.extraPorts }}
-    # Remote TCP sink and extra ports: anywhere.
+    {{- if .Values.sdrangel.remoteTcp.enabled }}
+    # Remote TCP sink: the peers you list, or anywhere if none.
     - ports:
-        {{- if .Values.sdrangel.remoteTcp.enabled }}
         - port: remote-tcp
           protocol: TCP
-        {{- end }}
-        {{- range .Values.service.extraPorts }}
+      {{- with .Values.networkPolicy.remoteTcpFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    {{- with .Values.service.extraPorts }}
+    # Extra ports: anywhere.
+    - ports:
+        {{- range . }}
         - port: {{ .name }}
           protocol: {{ .protocol | default "TCP" }}
         {{- end }}

@@ -1,0 +1,420 @@
+## SDRangel Helm chart
+##
+## Three components, each independently switchable:
+##
+##   1. sdrangelsrv  - the headless SDR server (always deployed). Its REST API
+##                     has NO authentication, so it is only ever exposed inside
+##                     the cluster by default.
+##   2. web          - the SDRangelCli web UI, served by a small nginx gateway
+##                     that adds HTTP basic authentication and proxies the REST
+##                     API on the same origin.
+##   3. mcp          - SDRangel's built-in MCP server (Model Context Protocol),
+##                     for AI assistants such as Claude. Protected by a bearer
+##                     token. Keep it on your LAN.
+
+# -- Override the chart name used in resource names.
+nameOverride: ""
+# -- Override the full resource name prefix.
+fullnameOverride: ""
+# -- Labels added to every resource the chart creates.
+commonLabels: {}
+
+## sdrangelsrv container image.
+## NOTE: the upstream images on Docker Hub are currently published for
+## linux/arm64 only. On amd64 nodes, build your own from
+## https://github.com/f4exb/sdrangel-docker and override repository/tag.
+image:
+  # -- sdrangelsrv image repository.
+  repository: f4exb06/sdrangelsrv
+  # -- sdrangelsrv image tag. Defaults to `v` + the chart appVersion.
+  tag: ""
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+
+# -- Image pull secrets for private registries, e.g. `[{name: my-registry}]`.
+imagePullSecrets: []
+
+## sdrangelsrv runtime settings.
+sdrangel:
+  # -- Port the SDRangel REST API listens on inside the pod.
+  apiPort: 8091
+  # -- Start all devices and features once the saved configuration has loaded (`--start`).
+  startOnLaunch: false
+  # -- Ignore any saved configuration and start from scratch (`--scratch`). Useful for recovery.
+  scratch: false
+  # -- Enable SoapySDR device support (`--soapy`).
+  soapy: false
+  # -- Path inside the container to an FFTW wisdom file (`-w`). Generating one
+  # speeds up FFTs on small ARM boards. See the README.
+  fftwWisdomFile: ""
+  ## Remote TCP sink: share a physical SDR over the network with rtl_tcp style
+  ## clients (SDR++, another SDRangel, ...). Adds a port to the API service.
+  remoteTcp:
+    # -- Start the Remote TCP sink (`--remote-tcp`).
+    enabled: false
+    # -- Remote TCP sink port.
+    port: 1234
+    # -- Hardware type to share, e.g. `RTLSDR`, `SDRplayV3`, `AirspyHF`. Empty picks the first device.
+    hwType: ""
+    # -- Serial number of the device to share. Optional.
+    serial: ""
+  # -- Extra command-line arguments for sdrangelsrv.
+  extraArgs: []
+  # -- Extra environment variables for the sdrangelsrv container.
+  extraEnv: []
+  #  - name: TZ
+  #    value: Europe/London
+
+## USB access for SDR hardware (LimeSDR, RTL-SDR, HackRF, Airspy, ...).
+## Remember to install udev rules on the node first: see the README.
+usb:
+  # -- Mount the node's USB bus into the pod.
+  enabled: true
+  # -- Host path of the USB bus.
+  hostPath: /dev/bus/usb
+  # -- Run sdrangelsrv privileged. Kubernetes only grants access to device nodes
+  # to privileged containers unless you run a device plugin (see the README),
+  # so this is required for USB SDRs out of the box.
+  privileged: true
+
+# -- Run the sdrangelsrv pod on the host network. Needed for some network SDRs
+# that rely on broadcast discovery (e.g. Metis/HermesLite). WARNING: this binds
+# the unauthenticated REST API to every node interface.
+hostNetwork: false
+# -- DNS policy. Defaults to `ClusterFirstWithHostNet` when hostNetwork is true.
+dnsPolicy: ""
+
+## Persistent storage.
+persistence:
+  ## SDRangel settings, presets and saved configurations (~/.config).
+  config:
+    # -- Persist SDRangel settings across restarts. Without it, every restart starts from defaults.
+    enabled: true
+    # -- Use an existing PVC instead of creating one.
+    existingClaim: ""
+    # -- StorageClass. `""` uses the cluster default, `"-"` disables dynamic provisioning.
+    storageClass: ""
+    # -- Access modes.
+    accessModes:
+      - ReadWriteOnce
+    # -- Volume size.
+    size: 1Gi
+    # -- PVC annotations.
+    annotations: {}
+  ## IQ and audio recordings (~/Documents/SDRangel/captures). This is also
+  ## where the MCP server writes recordings.
+  captures:
+    # -- Persist recordings. When disabled an emptyDir is used.
+    enabled: false
+    # -- Use an existing PVC instead of creating one.
+    existingClaim: ""
+    # -- StorageClass. `""` uses the cluster default, `"-"` disables dynamic provisioning.
+    storageClass: ""
+    # -- Access modes.
+    accessModes:
+      - ReadWriteOnce
+    # -- Volume size. IQ recordings grow quickly.
+    size: 20Gi
+    # -- PVC annotations.
+    annotations: {}
+
+# -- Annotations for the sdrangelsrv pod.
+podAnnotations: {}
+# -- Labels for the sdrangelsrv pod.
+podLabels: {}
+
+# -- Pod security context. The upstream image runs as user `sdr` (1000:1000).
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+
+# -- Container security context, merged with `privileged` from `usb.privileged`.
+securityContext: {}
+
+# -- Resource requests and limits for sdrangelsrv. SDR DSP is CPU hungry: size
+# to your sample rate and number of channels.
+resources: {}
+#  requests:
+#    cpu: 500m
+#    memory: 256Mi
+#  limits:
+#    memory: 1Gi
+
+## Scheduling. A USB SDR is attached to exactly one node, so pin the pod to it.
+## Label that node yourself, then select on the label, e.g.:
+##   kubectl label node <node-name> sdr.example.com/limesdr=true
+##   nodeSelector:
+##     sdr.example.com/limesdr: "true"
+## See the README for a Turing Pi 2 example.
+# -- Node labels to schedule sdrangelsrv onto.
+nodeSelector: {}
+# -- Tolerations for sdrangelsrv.
+tolerations: []
+# -- Affinity rules for sdrangelsrv.
+affinity: {}
+# -- Priority class name for sdrangelsrv.
+priorityClassName: ""
+# -- Grace period so SDRangel can save its settings on shutdown.
+terminationGracePeriodSeconds: 30
+
+# -- Startup probe for sdrangelsrv. Device enumeration can be slow with many USB devices attached.
+startupProbe:
+  httpGet:
+    path: /sdrangel
+    port: api
+  periodSeconds: 5
+  failureThreshold: 36
+# -- Liveness probe for sdrangelsrv.
+livenessProbe:
+  tcpSocket:
+    port: api
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+# -- Readiness probe for sdrangelsrv.
+readinessProbe:
+  httpGet:
+    path: /sdrangel
+    port: api
+  periodSeconds: 15
+  timeoutSeconds: 5
+
+# -- Extra volumes for the sdrangelsrv pod.
+extraVolumes: []
+# -- Extra volume mounts for the sdrangelsrv container.
+extraVolumeMounts: []
+
+## In-cluster Service for the SDRangel REST API.
+## WARNING: the REST API has no authentication. Anyone who can reach it has
+## full control of your radio, including any transmit-capable hardware.
+## Use the web gateway (web.enabled) to reach it from a browser.
+service:
+  # -- Service type. Leave as ClusterIP unless you know exactly who can reach it.
+  type: ClusterIP
+  # -- REST API service port.
+  port: 8091
+  # -- Service annotations.
+  annotations: {}
+  # -- Extra ports on the service and container, e.g. UDP for Remote Sink/Remote Input.
+  extraPorts: []
+  #  - name: remote-sink
+  #    port: 9090
+  #    protocol: UDP
+
+## SDRangel's built-in MCP server (Model Context Protocol), so AI assistants
+## such as Claude Desktop can drive the radio. The chart adds and configures the
+## "MCP Server" feature through the REST API using a small sidecar, and keeps it
+## running across restarts.
+##
+## SECURITY: an MCP client can change ANYTHING in SDRangel, including
+## transmitting on transmit-capable hardware. Keep it on your LAN, always use a
+## token, and never publish it on the internet.
+mcp:
+  # -- Enable the MCP server. It stays ClusterIP until you change `mcp.service`.
+  enabled: true
+  # -- Port the MCP server listens on inside the pod.
+  port: 8092
+  # -- Directory MCP recordings are written to. Matches `persistence.captures`.
+  captureDir: /home/sdr/Documents/SDRangel/captures
+  auth:
+    # -- Require a bearer token. Can only be disabled while the MCP server stays
+    # ClusterIP with no ingress (e.g. for `kubectl port-forward` only).
+    enabled: true
+    # -- Bearer token. Leave empty to generate a random one (kept across upgrades).
+    token: ""
+    # -- Use an existing Secret for the token instead.
+    existingSecret: ""
+    # -- Key in the existing Secret that holds the token.
+    existingSecretKey: token
+  ## Sidecar that adds the MCP Server feature and keeps it configured.
+  configurator:
+    # -- Seconds between checks that the MCP server is present, configured and running.
+    interval: 30
+    # -- Resources for the configurator sidecar.
+    resources:
+      requests:
+        cpu: 5m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+  service:
+    # -- MCP service type. For Claude Desktop on your LAN, use `LoadBalancer`
+    # (MetalLB, k3s ServiceLB, ...) together with `loadBalancerSourceRanges`.
+    type: ClusterIP
+    # -- MCP service port.
+    port: 8092
+    # -- Node port when type is NodePort.
+    nodePort: ""
+    # -- Request a specific load balancer IP (if your implementation supports it).
+    loadBalancerIP: ""
+    # -- Only accept connections from these CIDRs, e.g. your LAN. Strongly recommended.
+    loadBalancerSourceRanges: []
+    #  - 192.168.1.0/24
+    # -- `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client.
+    externalTrafficPolicy: ""
+    # -- Service annotations, e.g. `metallb.universe.tf/loadBalancerIPs`.
+    annotations: {}
+  ## Ingress for the MCP server. Prefer the LoadBalancer route above. If you use
+  ## an ingress, restrict it to your LAN with your controller's IP allowlist (see
+  ## the README) and never point a public DNS name at it.
+  ingress:
+    # -- Create an Ingress for the MCP server.
+    enabled: false
+    # -- IngressClass name.
+    className: ""
+    # -- Ingress annotations. Put your controller's IP allowlist here.
+    annotations: {}
+    # -- Ingress hosts.
+    hosts:
+      - host: sdrangel-mcp.home.arpa
+        paths:
+          - path: /mcp
+            pathType: Prefix
+    # -- TLS configuration.
+    tls: []
+
+## SDRangelCli web UI, served by an nginx gateway that:
+##   - serves the SDRangelCli static files
+##   - proxies /sdrangel to the REST API on the same origin, so the browser
+##     never needs to reach port 8091 directly (and HTTPS ingress just works)
+##   - protects everything with HTTP basic authentication
+## No extra controllers or auth services are needed: it works with any ingress
+## controller, or with a plain LoadBalancer/NodePort Service.
+web:
+  # -- Deploy the web UI. It stays ClusterIP until you enable `web.ingress` or change `web.service`.
+  enabled: true
+  # -- Number of gateway replicas.
+  replicaCount: 1
+  ## SDRangelCli image. Used only by an init container that copies the built
+  ## static files into the gateway. Upstream images are linux/arm64 only.
+  image:
+    # -- SDRangelCli image repository.
+    repository: f4exb06/sdrangelcli
+    # -- SDRangelCli image tag.
+    tag: v4.0.2
+    # -- Image pull policy.
+    pullPolicy: IfNotPresent
+  # -- Point SDRangelCli at the same-origin API proxy (`<page origin>/sdrangel`)
+  # instead of its hard-coded `http://<hostname>:8091`. Disable it to enter the
+  # API URL by hand in the UI.
+  patchApiUrl: true
+  gateway:
+    image:
+      # -- nginx gateway image repository.
+      repository: nginxinc/nginx-unprivileged
+      # -- nginx gateway image tag.
+      tag: 1.29-alpine
+      # -- Image pull policy.
+      pullPolicy: IfNotPresent
+    # -- Port nginx listens on inside the pod.
+    port: 8080
+    # -- Maximum request body size passed to the API, e.g. for uploading presets.
+    clientMaxBodySize: 16m
+    # -- Extra nginx directives in the `server {}` block.
+    extraConfig: ""
+    # -- Resources for the nginx gateway.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        memory: 64Mi
+  ## HTTP basic authentication on the gateway.
+  auth:
+    # -- Require a username and password. Only disable this if something in
+    # front (e.g. an oauth2-proxy-protected ingress) already authenticates.
+    enabled: true
+    # -- Username.
+    username: admin
+    # -- Password. Leave empty to generate a random one (kept across upgrades).
+    password: ""
+    # -- Use an existing Secret holding an htpasswd file instead (bcrypt
+    # recommended; allows several users).
+    existingSecret: ""
+    # -- Key in the existing Secret holding the htpasswd file.
+    existingSecretKey: htpasswd
+  # -- Annotations for the web pod.
+  podAnnotations: {}
+  # -- Labels for the web pod.
+  podLabels: {}
+  # -- Pod security context for the web pod. 101 is nginx-unprivileged's user;
+  # it also runs the SDRangelCli copy step.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Container security context for the web containers.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  # -- Node labels for the web pod. Upstream SDRangelCli images are arm64 only,
+  # so on mixed clusters you may want `kubernetes.io/arch: arm64`.
+  nodeSelector: {}
+  # -- Tolerations for the web pod.
+  tolerations: []
+  # -- Affinity rules for the web pod.
+  affinity: {}
+  service:
+    # -- Web service type.
+    type: ClusterIP
+    # -- Web service port.
+    port: 80
+    # -- Node port when type is NodePort.
+    nodePort: ""
+    # -- Request a specific load balancer IP.
+    loadBalancerIP: ""
+    # -- Only accept connections from these CIDRs.
+    loadBalancerSourceRanges: []
+    # -- External traffic policy.
+    externalTrafficPolicy: ""
+    # -- Service annotations.
+    annotations: {}
+  ingress:
+    # -- Create an Ingress for the web UI.
+    enabled: false
+    # -- IngressClass name.
+    className: ""
+    # -- Ingress annotations.
+    annotations: {}
+    # -- Ingress hosts.
+    hosts:
+      - host: sdrangel.home.arpa
+        paths:
+          - path: /
+            pathType: Prefix
+    # -- TLS configuration.
+    tls: []
+    #  - secretName: sdrangel-tls
+    #    hosts:
+    #      - sdrangel.home.arpa
+
+## NetworkPolicies (needs a CNI that enforces them: Calico, Cilium, the k3s
+## default embedded controller, ...).
+networkPolicy:
+  # -- Create NetworkPolicies for sdrangelsrv and the web gateway.
+  enabled: false
+  # -- Extra peers allowed to reach the REST API. The web gateway is always allowed.
+  apiFrom: []
+  # -- Peers allowed to reach the MCP server, e.g. your LAN. Empty denies
+  # everything except the pod itself, which suits `kubectl port-forward`.
+  mcpFrom: []
+  #  - ipBlock:
+  #      cidr: 192.168.1.0/24
+  #  - namespaceSelector:
+  #      matchLabels:
+  #        kubernetes.io/metadata.name: ingress-nginx
+  # -- Peers allowed to reach the web gateway. Empty allows everyone (it is password protected).
+  webFrom: []
+
+## `helm test` connectivity checks.
+tests:
+  # -- Image for the test pod (needs `wget`).
+  image:
+    repository: busybox
+    tag: "1.37"

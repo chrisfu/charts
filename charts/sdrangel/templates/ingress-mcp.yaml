@@ -1,0 +1,3 @@
+{{- if and .Values.mcp.enabled .Values.mcp.ingress.enabled }}
+{{- include "sdrangel.ingress" (dict "ctx" . "ingress" .Values.mcp.ingress "name" (include "sdrangel.mcpFullname" .) "service" (include "sdrangel.mcpFullname" .) "port" "mcp" "component" "mcp") }}
+{{- end }}

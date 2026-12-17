@@ -1,0 +1,41 @@
+apiVersion: v2
+name: sdrangel
+description: >-
+  Headless SDRangel (sdrangelsrv) software defined radio server for Kubernetes,
+  with the optional SDRangelCli web UI behind an authenticating gateway and the
+  optional built-in MCP server for AI assistants such as Claude.
+type: application
+version: 0.1.0
+appVersion: "8.2.0"
+kubeVersion: ">=1.23.0-0"
+home: https://www.sdrangel.org
+icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+sources:
+  - https://github.com/f4exb/sdrangel
+  - https://github.com/f4exb/sdrangelcli
+  - https://github.com/f4exb/sdrangel-docker
+  - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+keywords:
+  - sdr
+  - software-defined-radio
+  - sdrangel
+  - limesdr
+  - rtl-sdr
+  - ham-radio
+  - mcp
+maintainers:
+  - email: chris@chrisfu.co.uk
+    name: chrisfu
+annotations:
+  artifacthub.io/license: GPL-3.0-or-later
+  artifacthub.io/images: |
+    - name: sdrangelsrv
+      image: f4exb06/sdrangelsrv:v8.2.0
+      platforms:
+        - linux/arm64
+    - name: sdrangelcli
+      image: f4exb06/sdrangelcli:v4.0.2
+      platforms:
+        - linux/arm64
+    - name: nginx-unprivileged
+      image: nginxinc/nginx-unprivileged:1.29-alpine

@@ -1,0 +1,37 @@
+{{- if .Values.mcp.enabled }}
+{{- with .Values.mcp.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sdrangel.mcpFullname" $ }}
+  labels:
+    {{- include "sdrangel.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: mcp
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .type }}
+  {{- if and .loadBalancerIP (eq .type "LoadBalancer") }}
+  loadBalancerIP: {{ .loadBalancerIP }}
+  {{- end }}
+  {{- if and .loadBalancerSourceRanges (eq .type "LoadBalancer") }}
+  loadBalancerSourceRanges:
+    {{- toYaml .loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  {{- if and .externalTrafficPolicy (has .type (list "LoadBalancer" "NodePort")) }}
+  externalTrafficPolicy: {{ .externalTrafficPolicy }}
+  {{- end }}
+  selector:
+    {{- include "sdrangel.selectorLabels" (dict "ctx" $ "component" "server") | nindent 4 }}
+  ports:
+    - name: mcp
+      port: {{ .port }}
+      targetPort: mcp
+      protocol: TCP
+      {{- if and .nodePort (has .type (list "LoadBalancer" "NodePort")) }}
+      nodePort: {{ .nodePort }}
+      {{- end }}
+{{- end }}
+{{- end }}

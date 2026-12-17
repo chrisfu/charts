@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "sdrangel.fullname" . }}-test
+  labels:
+    {{- include "sdrangel.metaLabels" . | nindent 4 }}
+    {{- include "sdrangel.selectorLabels" (dict "ctx" . "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+  containers:
+    - name: test
+      image: "{{ .Values.tests.image.repository }}:{{ .Values.tests.image.tag }}"
+      command:
+        - /bin/sh
+        - -ec
+        - |
+          echo "REST API:"
+          wget -qO- http://{{ include "sdrangel.fullname" . }}:{{ .Values.service.port }}/sdrangel | grep '"appname"'
+          {{- if .Values.web.enabled }}
+          echo "Web gateway health:"
+          wget -qO- http://{{ include "sdrangel.webFullname" . }}:{{ .Values.web.service.port }}/healthz
+          {{- if .Values.web.auth.enabled }}
+          echo "Web gateway rejects anonymous requests:"
+          if wget -qO- http://{{ include "sdrangel.webFullname" . }}:{{ .Values.web.service.port }}/ 2>/dev/null; then
+            echo "FAIL: the web UI answered without credentials"; exit 1
+          fi
+          echo "ok"
+          {{- end }}
+          {{- end }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

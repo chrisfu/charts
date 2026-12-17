@@ -16,6 +16,61 @@ entries:
     version: 0.1.7
   sdrangel:
   - annotations:
+      artifacthub.io/changes: |
+        - kind: fixed
+          description: Ingress hosts without paths rendered an empty paths list that the API server rejects; they now default to "/"
+        - kind: fixed
+          description: Fail at render time when Remote TCP is enabled without remoteTcp.hwType or remoteTcp.serial, instead of sdrangelsrv exiting
+        - kind: changed
+          description: Web password is hashed by an init container at pod start, so renders are deterministic and Argo CD stays in sync
+        - kind: added
+          description: Ingress hosts accept plain hostname strings
+        - kind: added
+          description: PVCs carry argocd.argoproj.io/sync-options Delete=false so Argo CD keeps them on uninstall
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: f4exb06/sdrangelsrv:v8.2.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.2.0
+    created: "2026-12-17T21:38:27.042675927Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: 05badb3f369cf92a0d86ad3b3b6ed2e9b906dcee0cbf131a228e3047a6880fff
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.2.0/sdrangel-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
       artifacthub.io/images: |
         - name: sdrangelsrv
           image: f4exb06/sdrangelsrv:v8.2.0
@@ -92,4 +147,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T14:10:28.758813531Z"
+generated: "2026-12-17T21:38:27.042691546Z"

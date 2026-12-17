@@ -208,25 +208,14 @@ sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true
 
 ### 5. High sample rates: enlarge the USB buffer (LimeSDR, Airspy, USRP, HackRF)
 
-Linux limits USB buffer memory to 16 MB by default. At high sample rates that causes dropped samples or `LIBUSB_ERROR_NO_MEM`. Remove the limit with `usbfs_memory_mb=0`:
-
-```bash
-# Apply now (lost on reboot):
-echo 0 | sudo tee /sys/module/usbcore/parameters/usbfs_memory_mb
-cat /sys/module/usbcore/parameters/usbfs_memory_mb   # expect 0
-```
-
-To keep it across reboots, use one of these:
-
-**Option A: systemd-tmpfiles (recommended; works on any systemd distro, whatever the bootloader)**
+Linux limits USB buffer memory to 16 MB by default. At high sample rates that causes dropped samples or `LIBUSB_ERROR_NO_MEM`. Remove the limit by setting `usbfs_memory_mb` to `0`. A `systemd-tmpfiles` rule applies it at every boot on any systemd-based distribution, whatever the bootloader:
 
 ```bash
 echo 'w /sys/module/usbcore/parameters/usbfs_memory_mb - - - - 0' | \
   sudo tee /etc/tmpfiles.d/usbfs-memory.conf
-sudo systemd-tmpfiles --create /etc/tmpfiles.d/usbfs-memory.conf   # apply now too
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/usbfs-memory.conf   # apply now, without a reboot
+cat /sys/module/usbcore/parameters/usbfs_memory_mb                 # expect 0
 ```
-
-**Option B: kernel command line.** Add `usbcore.usbfs_memory_mb=0` to the kernel command line. On Raspberry Pi OS (CM4) that is `/boot/firmware/cmdline.txt`, all on the one existing line. On other boards, see your bootloader's documentation (U-Boot `extlinux.conf`, GRUB, ...).
 
 > **Why not `sysctl.conf`?** `sysctl` only manages settings under `/proc/sys`. `usbfs_memory_mb` is a parameter of the `usbcore` kernel module and lives under `/sys/module`, so `sysctl.conf` and `/etc/sysctl.d/` can't set it. Nor does `options usbcore usbfs_memory_mb=0` in `/etc/modprobe.d/` help on most kernels, including Raspberry Pi and RK1 ones: there `usbcore` is built in, not a loadable module, so modprobe options are never read.
 

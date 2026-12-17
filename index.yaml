@@ -14,6 +14,51 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/quake-kube-0.1.7/quake-kube-0.1.7.tgz
     version: 0.1.7
+  sdrangel:
+  - annotations:
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: f4exb06/sdrangelsrv:v8.2.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.2.0
+    created: "2026-12-17T14:10:28.758804988Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: e5da1dfa44518b696402bb6e96a76505cc8768819ee3c273634ede28dd01c88e
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.1.0/sdrangel-0.1.0.tgz
+    version: 0.1.0
   swaggerui:
   - apiVersion: v2
     appVersion: 5.6.2
@@ -47,4 +92,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2023-09-12T20:38:06.430970764Z"
+generated: "2026-12-17T14:10:28.758813531Z"

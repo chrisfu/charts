@@ -35,13 +35,18 @@ spec:
   {{- end }}
   rules:
     {{- range .ingress.hosts }}
-    - {{- with .host }}
-      host: {{ . | quote }}
-      {{- end }}
-      http:
+    {{- /* Hosts may be plain strings or {host, paths}. A host with no paths gets "/" (Prefix). */}}
+    {{- $host := . }}
+    {{- $paths := list (dict "path" "/" "pathType" "Prefix") }}
+    {{- if kindIs "map" . }}
+    {{- $host = .host }}
+    {{- with .paths }}{{ $paths = . }}{{ end }}
+    {{- end }}
+    - {{ with $host }}host: {{ . | quote }}
+      {{ end }}http:
         paths:
-          {{- range .paths }}
-          - path: {{ .path }}
+          {{- range $paths }}
+          - path: {{ .path | default "/" }}
             pathType: {{ .pathType | default "Prefix" }}
             backend:
               service:

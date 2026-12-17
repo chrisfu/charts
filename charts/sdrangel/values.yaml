@@ -54,9 +54,11 @@ sdrangel:
     enabled: false
     # -- Remote TCP sink port.
     port: 1234
-    # -- Hardware type to share, e.g. `RTLSDR`, `SDRplayV3`, `AirspyHF`. Empty picks the first device.
+    # -- Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`.
+    # Required unless `serial` is set: sdrangelsrv will not start with neither.
     hwType: ""
-    # -- Serial number of the device to share. Optional.
+    # -- Serial number of the device to share. Required unless `hwType` is set;
+    # use it to pick one of several devices of the same type.
     serial: ""
   # -- Extra command-line arguments for sdrangelsrv.
   extraArgs: []
@@ -222,7 +224,8 @@ mcp:
     # -- Require a bearer token. Can only be disabled while the MCP server stays
     # ClusterIP with no ingress (e.g. for `kubectl port-forward` only).
     enabled: true
-    # -- Bearer token. Leave empty to generate a random one (kept across upgrades).
+    # -- Bearer token. Leave empty to generate a random one (kept across `helm upgrade`).
+    # With Argo CD, set it or use `existingSecret`: see the README.
     token: ""
     # -- Use an existing Secret for the token instead.
     existingSecret: ""
@@ -266,7 +269,7 @@ mcp:
     className: ""
     # -- Ingress annotations. Put your controller's IP allowlist here.
     annotations: {}
-    # -- Ingress hosts.
+    # -- Ingress hosts. Each entry is `{host, paths}` or a plain hostname; `paths` defaults to `/` (Prefix).
     hosts:
       - host: sdrangel-mcp.home.arpa
         paths:
@@ -328,10 +331,11 @@ web:
     enabled: true
     # -- Username.
     username: admin
-    # -- Password. Leave empty to generate a random one (kept across upgrades).
+    # -- Password. Leave empty to generate a random one (kept across `helm upgrade`).
+    # With Argo CD, set it or use `existingSecret`: see the README.
     password: ""
-    # -- Use an existing Secret holding an htpasswd file instead (bcrypt
-    # recommended; allows several users).
+    # -- Use an existing Secret holding an htpasswd file instead (bcrypt or
+    # SHA-512 crypt; allows several users).
     existingSecret: ""
     # -- Key in the existing Secret holding the htpasswd file.
     existingSecretKey: htpasswd
@@ -382,7 +386,7 @@ web:
     className: ""
     # -- Ingress annotations.
     annotations: {}
-    # -- Ingress hosts.
+    # -- Ingress hosts. Each entry is `{host, paths}` or a plain hostname; `paths` defaults to `/` (Prefix).
     hosts:
       - host: sdrangel.home.arpa
         paths:

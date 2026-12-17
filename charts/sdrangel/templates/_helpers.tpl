@@ -98,12 +98,14 @@ Name of the Secret holding the web htpasswd file.
 {{- end }}
 {{- end }}
 
-{{- define "sdrangel.webAuthSecretKey" -}}
-{{- if .Values.web.auth.existingSecret }}
-{{- .Values.web.auth.existingSecretKey }}
-{{- else }}
-{{- "htpasswd" }}
-{{- end }}
+{{/*
+The web password: from values, else the existing Secret (helm install/upgrade
+only), else random. Tools that render with `helm template`, such as Argo CD,
+cannot read the existing Secret, so they must set a password or use an
+existing Secret; see the README.
+*/}}
+{{- define "sdrangel.webPassword" -}}
+{{- .Values.web.auth.password | default (include "sdrangel.existingSecretValue" (dict "ctx" . "name" (include "sdrangel.webAuthSecretName" .) "key" "password")) | default (randAlphaNum 24) }}
 {{- end }}
 
 {{/*
@@ -128,6 +130,9 @@ Guard rails: refuse configurations that would expose the radio without auth.
 {{- if or .Values.mcp.ingress.enabled (ne .Values.mcp.service.type "ClusterIP") .Values.hostNetwork }}
 {{- fail "mcp.auth.enabled=false is only allowed while the MCP server stays ClusterIP, with no ingress and no hostNetwork. Anyone who can reach an unauthenticated MCP server can control your radio." }}
 {{- end }}
+{{- end }}
+{{- if and .Values.sdrangel.remoteTcp.enabled (not .Values.sdrangel.remoteTcp.hwType) (not .Values.sdrangel.remoteTcp.serial) }}
+{{- fail "sdrangel.remoteTcp.enabled=true needs sdrangel.remoteTcp.hwType (e.g. LimeSDR, RTLSDR, HackRF, SDRplayV3, AirspyHF) or sdrangel.remoteTcp.serial. sdrangelsrv will not start without one. See \"Share the SDR with other apps\" in the README for how to find them." }}
 {{- end }}
 {{- if and .Values.mcp.ingress.enabled (not .Values.mcp.enabled) }}
 {{- fail "mcp.ingress.enabled requires mcp.enabled=true." }}

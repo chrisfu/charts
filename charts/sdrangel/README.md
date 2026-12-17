@@ -104,18 +104,37 @@ helm test sdrangel --namespace sdr --logs
 
 ## Deploying with Argo CD
 
-Argo CD renders charts with `helm template`, which can't read Secrets that already exist in the cluster. So when you leave the web password or MCP token empty, the chart generates a **new random value on every sync**. That logs you out of the web UI, disconnects Claude, and leaves the application permanently `OutOfSync`. With Argo CD, always provide both credentials yourself:
+Argo CD renders charts with `helm template`, which can't read Secrets that already exist in the cluster. So when you leave the web password or MCP token empty, the chart generates a **new random value on every sync**. That logs you out of the web UI, disconnects Claude, and leaves the application permanently `OutOfSync`. With Argo CD, always provide both credentials yourself.
+
+**1. Create the Secrets** in the release's namespace **before** the first sync. The chart only references them; it never creates them:
+
+```bash
+# Web UI login: an htpasswd file under the key "htpasswd" (-B = bcrypt).
+# htpasswd comes with macOS, or apache2-utils / httpd-tools on Linux.
+kubectl -n sdr create secret generic sdrangel-web-users \
+  --from-literal=htpasswd="$(htpasswd -nbB admin 'choose-a-strong-password')"
+
+# MCP bearer token under the key "token".
+kubectl -n sdr create secret generic sdrangel-mcp-credentials \
+  --from-literal=token="$(openssl rand -hex 32)"
+```
+
+Don't name them `<release>-web-auth` or `<release>-mcp-token`. Those are the names of the Secrets the chart generates. If Argo CD has already synced one of them, it treats a Secret with that name as its own and deletes it once you switch to `existingSecret`.
+
+**2. Point the chart at them:**
 
 ```yaml
 web:
   auth:
-    existingSecret: sdrangel-web-users    # htpasswd file under key "htpasswd"
+    existingSecret: sdrangel-web-users        # key "htpasswd"
 mcp:
   auth:
-    existingSecret: sdrangel-mcp-token    # token under key "token"
+    existingSecret: sdrangel-mcp-credentials  # key "token"
 ```
 
-Create those Secrets with whatever keeps secrets out of Git in your setup: Sealed Secrets, SOPS, External Secrets, or `kubectl create secret` by hand. Or set `web.auth.password` and `mcp.auth.token` in values, if your values aren't stored in plain text. Either way the chart renders identically on every sync.
+To keep the Secrets in Git, create the same names and keys as SealedSecrets, SOPS-encrypted Secrets or ExternalSecrets in the same Argo CD application. Alternatively, set `web.auth.password` and `mcp.auth.token` in values, if your values aren't stored in plain text. Either way the chart renders identically on every sync.
+
+If a pod reports `MountVolume.SetUp failed ... secret "..." not found`, the Secret named in `existingSecret` doesn't exist in that namespace yet. Create it, and the pod starts on its next retry.
 
 On uninstall, Argo CD keeps the settings and recordings PVCs, because the chart annotates them `argocd.argoproj.io/sync-options: Delete=false`.
 
@@ -468,6 +487,7 @@ Claude Desktop runs local MCP servers over stdio, so it reaches the cluster thro
 ```bash
 kubectl -n sdr get svc sdrangel-mcp            # EXTERNAL-IP when using a LoadBalancer
 kubectl -n sdr get secret sdrangel-mcp-token -o jsonpath='{.data.token}' | base64 -d; echo
+# With mcp.auth.existingSecret, read your own Secret instead, e.g. sdrangel-mcp-credentials
 ```
 
 **2. Check that the server answers.** A `200` means the token is accepted; `401` means it isn't:
@@ -566,6 +586,7 @@ DSP load grows with sample rate and channel count. Start with something like `re
 | Samples drop or `LIBUSB_ERROR_NO_MEM` | Raise `usbfs_memory_mb` (above), lower the sample rate, remove CPU limits. |
 | Web UI says it can't reach SDRangel | Click **Validate**. Check `kubectl logs -n sdr deploy/sdrangel-web -c sdrangelcli` for the patch message. If the patch failed (a newer SDRangelCli build), enter `https://<host>/sdrangel` in the UI by hand. |
 | Argo CD: `spec.rules[0].http.paths: Required value` | Fixed in this chart version: a host with no `paths` now defaults to `/`. Upgrade the chart. |
+| `MountVolume.SetUp failed ... secret "..." not found` | The Secret named in `web.auth.existingSecret` or `mcp.auth.existingSecret` doesn't exist in the release's namespace. Create it; see [Deploying with Argo CD](#deploying-with-argo-cd). |
 | Argo CD: always `OutOfSync`, password or token keeps changing | Set the credentials yourself; see [Deploying with Argo CD](#deploying-with-argo-cd). |
 | Browser keeps asking for the password | Check the username and password from the install notes. With `existingSecret`, the key must hold a valid htpasswd file. |
 | MCP returns `401` | Check that the token matches the Secret. Use `Authorization: Bearer <token>`. |

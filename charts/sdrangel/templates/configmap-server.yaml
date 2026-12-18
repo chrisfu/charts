@@ -6,6 +6,19 @@
 {{- if eq $hw "-" }}
 {{- $hw = "" }}
 {{- end }}
+{{- $cfg := dict
+      "apiPort" (int .Values.sdrangel.apiPort)
+      "delaySeconds" (int $s.delaySeconds)
+      "timeoutSeconds" (int $s.timeoutSeconds)
+      "deviceSet" (int $s.deviceSet)
+      "requireDevice" (dict "hwType" ($hw | default ""))
+      "preset" ($s.preset | default dict)
+      "deviceSettings" ($s.deviceSettings | default dict)
+      "channels" ($s.channels | default list)
+      "startDevice" $s.startDevice }}
+{{- if and .Values.sdrangel.remoteTcp.enabled .Values.sdrangel.remoteTcp.sampleBits }}
+{{- $_ := set $cfg "remoteTcpSampleBits" (int .Values.sdrangel.remoteTcp.sampleBits) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,14 +30,4 @@ data:
   sdrangel-launcher.py: |
     {{- .Files.Get "files/sdrangel-launcher.py" | nindent 4 }}
   startup.json: |
-    {{- dict
-          "apiPort" (int .Values.sdrangel.apiPort)
-          "delaySeconds" (int $s.delaySeconds)
-          "timeoutSeconds" (int $s.timeoutSeconds)
-          "deviceSet" (int $s.deviceSet)
-          "requireDevice" (dict "hwType" ($hw | default ""))
-          "preset" ($s.preset | default dict)
-          "deviceSettings" ($s.deviceSettings | default dict)
-          "channels" ($s.channels | default list)
-          "startDevice" $s.startDevice
-        | toPrettyJson | nindent 4 }}
+    {{- $cfg | toPrettyJson | nindent 4 }}

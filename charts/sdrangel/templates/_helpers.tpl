@@ -134,6 +134,9 @@ Guard rails: refuse configurations that would expose the radio without auth.
 {{- if and .Values.sdrangel.remoteTcp.enabled (not .Values.sdrangel.remoteTcp.hwType) (not .Values.sdrangel.remoteTcp.serial) }}
 {{- fail "sdrangel.remoteTcp.enabled=true needs sdrangel.remoteTcp.hwType (e.g. LimeSDR, RTLSDR, HackRF, SDRplayV3, AirspyHF) or sdrangel.remoteTcp.serial. sdrangelsrv will not start without one. See \"Share the SDR with other apps\" in the README for how to find them." }}
 {{- end }}
+{{- if and .Values.sdrangel.remoteTcp.enabled (not (has (int .Values.sdrangel.remoteTcp.sampleBits) (list 8 16 24 32))) }}
+{{- fail "sdrangel.remoteTcp.sampleBits must be 8, 16, 24 or 32." }}
+{{- end }}
 {{- if and .Values.mcp.ingress.enabled (not .Values.mcp.enabled) }}
 {{- fail "mcp.ingress.enabled requires mcp.enabled=true." }}
 {{- end }}

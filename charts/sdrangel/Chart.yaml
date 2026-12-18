@@ -5,7 +5,7 @@ description: >-
   with the optional SDRangelCli web UI behind an authenticating gateway and the
   optional built-in MCP server for AI assistants such as Claude.
 type: application
-version: 0.4.0
+version: 0.5.0
 appVersion: "8.2.0"
 kubeVersion: ">=1.23.0-0"
 home: https://www.sdrangel.org
@@ -30,17 +30,11 @@ annotations:
   artifacthub.io/license: GPL-3.0-or-later
   artifacthub.io/changes: |
     - kind: added
-      description: sdrangel.startup applies device and channel settings (and optionally a preset) every time sdrangelsrv starts, stopping the device while it changes them
-    - kind: added
-      description: sdrangel.startup.requireDeviceHwType restarts the container when the SDR was not opened, e.g. while the previous pod still held it
-    - kind: added
-      description: sdrangel.cpuAffinity pins sdrangelsrv to chosen CPUs with taskset (off by default), for big.LITTLE boards
+      description: sdrangel.remoteTcp.sampleBits sets the Remote TCP sink's sample depth at every start
     - kind: changed
-      description: sdrangelsrv runs under a small launcher that forwards stop signals, so SDRangel still saves its settings on shutdown
+      description: The Remote TCP sink now sends 16-bit samples by default (was 8), because 8-bit samples round weak signals to zero on this 16-bit build. This roughly doubles LAN bandwidth; set sampleBits to 8 for Wi-Fi or WAN clients
     - kind: changed
-      description: Liveness probe is an HTTP check with a 5 minute tolerance, so a hung API is restarted
-    - kind: fixed
-      description: The MCP sidecar exits on SIGTERM, so deleting the pod no longer waits out the 30 second grace period
+      description: README softens the Remote TCP "known issue" to a precaution and adds a troubleshooting entry for a flat -380 dB spectrum
   artifacthub.io/images: |
     - name: sdrangelsrv
       image: f4exb06/sdrangelsrv:v8.2.0

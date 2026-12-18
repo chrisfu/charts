@@ -18,6 +18,63 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: added
+          description: sdrangel.startup applies device and channel settings (and optionally a preset) every time sdrangelsrv starts, stopping the device while it changes them
+        - kind: added
+          description: sdrangel.startup.requireDeviceHwType restarts the container when the SDR was not opened, e.g. while the previous pod still held it
+        - kind: added
+          description: sdrangel.cpuAffinity pins sdrangelsrv to chosen CPUs with taskset (off by default), for big.LITTLE boards
+        - kind: changed
+          description: sdrangelsrv runs under a small launcher that forwards stop signals, so SDRangel still saves its settings on shutdown
+        - kind: changed
+          description: Liveness probe is an HTTP check with a 5 minute tolerance, so a hung API is restarted
+        - kind: fixed
+          description: The MCP sidecar exits on SIGTERM, so deleting the pod no longer waits out the 30 second grace period
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: f4exb06/sdrangelsrv:v8.2.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.2.0
+    created: "2026-12-18T01:13:55.286119493Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: 5e4bcb35372372b4ca1a87bede7898ea543fcffe8d751a9932f9115e06d63c1f
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.4.0/sdrangel-0.4.0.tgz
+    version: 0.4.0
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
           description: Separate <release>-remote-tcp Service (sdrangel.remoteTcp.service) so the Remote TCP sink can go on the LAN without exposing the REST API
         - kind: changed
           description: The REST API Service no longer carries the Remote TCP port
@@ -202,4 +259,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T23:09:42.819511199Z"
+generated: "2026-12-18T01:13:55.286128159Z"

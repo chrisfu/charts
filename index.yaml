@@ -18,6 +18,57 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: added
+          description: sdrangel.remoteTcp.sampleBits sets the Remote TCP sink's sample depth at every start
+        - kind: changed
+          description: The Remote TCP sink now sends 16-bit samples by default (was 8), because 8-bit samples round weak signals to zero on this 16-bit build. This roughly doubles LAN bandwidth; set sampleBits to 8 for Wi-Fi or WAN clients
+        - kind: changed
+          description: README softens the Remote TCP "known issue" to a precaution and adds a troubleshooting entry for a flat -380 dB spectrum
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: f4exb06/sdrangelsrv:v8.2.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.2.0
+    created: "2026-12-18T16:58:33.096865497Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: 3da6ab008713e026b3911ac19aa92c74a81c98e81c93d4f28f45bdaa3b593be2
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.5.0/sdrangel-0.5.0.tgz
+    version: 0.5.0
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
           description: sdrangel.startup applies device and channel settings (and optionally a preset) every time sdrangelsrv starts, stopping the device while it changes them
         - kind: added
           description: sdrangel.startup.requireDeviceHwType restarts the container when the SDR was not opened, e.g. while the previous pod still held it
@@ -259,4 +310,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T01:13:55.286128159Z"
+generated: "2026-12-18T16:58:33.09687899Z"

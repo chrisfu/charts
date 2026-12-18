@@ -80,6 +80,36 @@ sdrangel:
       externalTrafficPolicy: ""
       # -- Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`.
       annotations: {}
+  # -- Pin sdrangelsrv to these CPUs with `taskset`, e.g. `"4-7"`. Empty leaves
+  # scheduling to the kernel. On big.LITTLE boards (RK3588, ...) pinning to the
+  # big cores can halve DSP load; see "CPU affinity" in the README.
+  cpuAffinity: ""
+  ## Startup configuration, applied over the REST API by the container's
+  ## launcher each time sdrangelsrv starts. sdrangelsrv does not restore its
+  ## device sets after a restart (and `--remote-tcp` creates one with default
+  ## settings), so put the settings you want to survive restarts here.
+  startup:
+    # -- Seconds to wait before starting sdrangelsrv, e.g. to let a USB SDR settle after the previous pod released it.
+    delaySeconds: 0
+    # -- Seconds to wait for the API and the device set before giving up (FFT planning without wisdom can take minutes).
+    timeoutSeconds: 900
+    # -- Device set the settings below apply to (0 = the first, R0).
+    deviceSet: 0
+    # -- Exit, so Kubernetes restarts the container, if the device set did not
+    # open this SDR, e.g. `LimeSDR`. Empty uses `sdrangel.remoteTcp.hwType` when
+    # Remote TCP is enabled (no check otherwise); `-` disables the check.
+    requireDeviceHwType: ""
+    # -- Load a preset into the device set, e.g. `{group: RemoteTCP, name: "DAB Manchester 12C", type: R}`.
+    # Presets live only in SDRangel's settings, so prefer `deviceSettings`/`channels` for GitOps.
+    preset: {}
+    # -- Device settings to apply (PATCHed over the current ones), using the REST
+    # API's names, e.g. LimeSDR `{antennaPath: 3, gain: 40, devSampleRate: 4096000}`.
+    deviceSettings: {}
+    # -- Channel settings to apply, by channel index, e.g.
+    # `[{index: 0, settings: {channelSampleRate: 2048000, protocol: 1}}]`.
+    channels: []
+    # -- Start the device after applying the settings.
+    startDevice: true
   # -- Extra command-line arguments for sdrangelsrv.
   extraArgs: []
   # -- Extra environment variables for the sdrangelsrv container.
@@ -191,13 +221,15 @@ startupProbe:
   periodSeconds: 5
   timeoutSeconds: 5
   failureThreshold: 60
-# -- Liveness probe for sdrangelsrv.
+# -- Liveness probe for sdrangelsrv. An HTTP check catches a hung main thread;
+# 10 x 30s tolerates FFTW planning, which blocks the API for ~2 minutes per FFT size without wisdom.
 livenessProbe:
-  tcpSocket:
+  httpGet:
+    path: /sdrangel
     port: api
   periodSeconds: 30
   timeoutSeconds: 5
-  failureThreshold: 3
+  failureThreshold: 10
 # -- Readiness probe for sdrangelsrv.
 readinessProbe:
   httpGet:

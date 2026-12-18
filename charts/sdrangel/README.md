@@ -1,6 +1,6 @@
 # SDRangel
 
-![Version: 0.3.0](https://img.shields.io/badge/Version-0.3.0-informational?style=flat-square)
+![Version: 0.4.0](https://img.shields.io/badge/Version-0.4.0-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ![AppVersion: 8.2.0](https://img.shields.io/badge/AppVersion-8.2.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
@@ -439,6 +439,10 @@ Like the REST API, the Remote TCP protocol has **no authentication**, and a conn
 
 **Protocol:** the sink speaks SDRangel's own protocol (`SDRA`) by default, which SDRangel's Remote TCP Input understands. Plain `rtl_tcp` clients such as SDR++ and GQRX need the `RTL0` protocol. Set the channel's `protocol` to `0` in the web UI, or ask Claude over MCP.
 
+**Sample rates:** the sink resamples the device's rate down to its `channelSampleRate` on a single CPU thread. Choose rates related by a power of two, e.g. a 4.096 MS/s device into a 2.048 MS/s sink (an exact /2). A non-integer ratio such as 5 MS/s into 2.048 MS/s costs far more CPU. On a small ARM core it can't keep up: the log fills with `SampleSinkFifo: (RemoteTCPSink [0:0]) overflow`, and clients connect but receive nothing. See also [CPU affinity](#cpu-affinity-on-biglittle-boards).
+
+> **Known issue in sdrangelsrv 8.2:** changing the Remote TCP sink's settings (protocol, sample rate) while its device is running, or still stopping, can jam the sink. Clients then get nothing, and deleting the channel hangs the whole server until the pod restarts. Stop the device first, wait until it reports `idle`, change the settings, then start it again. The chart's [startup settings](#keeping-settings-across-restarts) follow this order.
+
 ### Share one LAN IP between the MCP server and Remote TCP (MetalLB)
 
 The MCP server (port 8092) and the Remote TCP sink (port 1234) can share a single LoadBalancer IP, so they don't use up two LAN addresses. With MetalLB, give both Services the same sharing key and the same requested IP:
@@ -622,9 +626,58 @@ helm upgrade sdrangel chrisfu/sdrangel -n sdr --reuse-values \
 
 Use the default PATIENT mode as shown. Wisdom made with the faster `-m` (MEASURE) mode is ignored, because SDRangel plans in PATIENT mode. If the pod restarts while generation is running, it stops; run it again.
 
-### Starting devices automatically
+### Keeping settings across restarts
 
-Set up your device sets and channels once in the UI or through MCP; SDRangel saves them on shutdown. Then set `sdrangel.startOnLaunch=true` to start them whenever the pod starts. If a bad configuration stops the server from starting, run once with `sdrangel.scratch=true`.
+sdrangelsrv doesn't recreate its device sets when it restarts, and `--remote-tcp` builds its device set with default settings every time. For a LimeSDR that means antenna input 0 (none), so it receives nothing. Presets you save at runtime live only in SDRangel's memory until a clean shutdown writes them to the settings volume.
+
+To have the radio come back the same way after every restart, describe it in `sdrangel.startup`. The container's launcher applies it each time sdrangelsrv starts. It stops the device, waits until it reports idle, applies the settings, then starts it again:
+
+```yaml
+sdrangel:
+  remoteTcp:
+    enabled: true
+    hwType: LimeSDR
+  startup:
+    deviceSettings:                # REST API names for the device's settings
+      antennaPath: 3               # LimeSDR Mini: 3 = LNAW (wideband)
+      gain: 40
+      gainMode: 0                  # manual
+      centerFrequency: 227360000   # DAB 12C
+      devSampleRate: 4096000
+      lpfBW: 3000000
+    channels:
+      - index: 0                   # the Remote TCP sink
+        settings:
+          channelSampleRate: 2048000
+          sampleBits: 8
+          protocol: 1              # SDRangel (SDRA); 0 = RTL0 for rtl_tcp clients
+```
+
+Settings are merged over the current ones, using the names the REST API and MCP use. To see them, read `GET /sdrangel/deviceset/0/device/settings` and `GET /sdrangel/deviceset/0/channel/0/settings`, or ask Claude for the current settings. You can also load a saved preset first, with `startup.preset: {group: RemoteTCP, name: "DAB Manchester 12C", type: R}`. But values are versioned with your chart and presets aren't, so `deviceSettings` and `channels` suit GitOps better.
+
+With Remote TCP enabled, the launcher also checks that device set 0 really opened `remoteTcp.hwType`. If the SDR wasn't found, for example because the previous pod hadn't yet released it, the launcher exits and Kubernetes restarts the container. Without Remote TCP, set `startup.requireDeviceHwType` to get the same check, or set it to `-` to turn the check off.
+
+The launcher logs each step with a `[launcher]` prefix: `kubectl -n sdr logs deploy/sdrangel -c sdrangelsrv | grep launcher`.
+
+If a bad saved configuration stops the server from starting, run once with `sdrangel.scratch=true`.
+
+### CPU affinity on big.LITTLE boards
+
+Many ARM boards mix fast and slow cores: the RK3588 (Turing Pi RK1, Orange Pi 5, Rock 5) has four Cortex-A76 and four Cortex-A55. Linux may keep a busy SDRangel DSP thread on a slow core, where it runs out of headroom well before a fast core would. In testing on an RK3588, the Remote TCP sink's thread used 66% of an A55 core, but 35% of an A76 core for the same work.
+
+Each SDRangel channel does its DSP on one thread, so a busy channel can't use more than one core. Giving the pod more cores doesn't help that channel, but putting it on a faster core does. To pin sdrangelsrv to the fast cores, find them first, then set `sdrangel.cpuAffinity`:
+
+```bash
+# On the node: higher capacity = faster core. On RK3588, cpu4-7 are the A76s.
+grep . /sys/devices/system/cpu/cpu*/cpu_capacity
+```
+
+```yaml
+sdrangel:
+  cpuAffinity: "4-7"
+```
+
+The chart runs sdrangelsrv under `taskset -c 4-7`, so all its threads, including channels added later, stay on those cores. Other pods can still use them; this only restricts SDRangel. Leave `cpuAffinity` empty on boards whose cores are all the same.
 
 ### Resources
 
@@ -648,7 +701,10 @@ DSP load grows with sample rate and channel count. Start with something like `re
 | MCP refuses connections | `kubectl logs -n sdr deploy/sdrangel -c mcp-configurator`. Check `networkPolicy.mcpFrom` and `loadBalancerSourceRanges`, and whether the load balancer preserves client IPs (`externalTrafficPolicy: Local`). |
 | ALSA/PulseAudio warnings in the logs | Harmless. Headless SDRangel needs no local sound card. Use the Remote Sink or audio-over-UDP features to send audio elsewhere. |
 | API, web UI and MCP stop responding for minutes (MCP sidecar logs `waiting for SDRangel: timed out`) | SDRangel is planning FFTs without a wisdom file. Generate one; see [FFTW wisdom](#fftw-wisdom-strongly-recommended). |
-| Settings lost after a restart | Keep `persistence.config.enabled=true`, and give SDRangel time to save (`terminationGracePeriodSeconds`). It only saves on a clean shutdown. |
+| Settings lost after a restart | Device sets aren't restored, and `--remote-tcp` starts from defaults. Put the settings in [`sdrangel.startup`](#keeping-settings-across-restarts). Keep `persistence.config.enabled=true` for SDRangel's own settings, which it saves on a clean shutdown. |
+| `Failed to find device with hwType "LimeSDR"` after a restart | The SDR was still being released by the previous pod. With Remote TCP (or `sdrangel.startup.requireDeviceHwType`) set, the launcher exits after 30 seconds and Kubernetes restarts the container until the SDR opens. `sdrangel.startup.delaySeconds: 10` can avoid the first failure. |
+| Remote TCP clients connect but get no samples; `RemoteTCPSink [0:0]) overflow` floods the log | The sink can't keep up. Use a power-of-two rate ratio, lower the device rate, or pin to fast cores; see [Share the SDR with other apps](#share-the-sdr-with-other-apps-remote-tcp). If it started after changing the sink's settings while running, restart the pod. |
+| The API stops answering after deleting or reconfiguring a Remote TCP channel | The known sdrangelsrv 8.2 issue above. The liveness probe restarts the container after 5 minutes, or delete the pod. |
 
 ## Parameters
 
@@ -686,6 +742,15 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | sdrangel.remoteTcp.service.loadBalancerSourceRanges | list | `[]` | Only accept connections from these CIDRs, e.g. your LAN. |
 | sdrangel.remoteTcp.service.externalTrafficPolicy | string | `""` | `Local` preserves client source IPs, so source ranges and NetworkPolicy see the real client. |
 | sdrangel.remoteTcp.service.annotations | object | `{}` | Service annotations, e.g. MetalLB `allow-shared-ip` and `loadBalancerIPs`. |
+| sdrangel.cpuAffinity | string | `""` | Pin sdrangelsrv to these CPUs with `taskset`, e.g. `"4-7"`. Empty leaves scheduling to the kernel. On big.LITTLE boards (RK3588, ...) pinning to the big cores can halve DSP load; see "CPU affinity" in the README. |
+| sdrangel.startup.delaySeconds | int | `0` | Seconds to wait before starting sdrangelsrv, e.g. to let a USB SDR settle after the previous pod released it. |
+| sdrangel.startup.timeoutSeconds | int | `900` | Seconds to wait for the API and the device set before giving up (FFT planning without wisdom can take minutes). |
+| sdrangel.startup.deviceSet | int | `0` | Device set the settings below apply to (0 = the first, R0). |
+| sdrangel.startup.requireDeviceHwType | string | `""` | Exit, so Kubernetes restarts the container, if the device set did not open this SDR, e.g. `LimeSDR`. Empty uses `sdrangel.remoteTcp.hwType` when Remote TCP is enabled (no check otherwise); `-` disables the check. |
+| sdrangel.startup.preset | object | `{}` | Load a preset into the device set, e.g. `{group: RemoteTCP, name: "DAB Manchester 12C", type: R}`. Presets live only in SDRangel's settings, so prefer `deviceSettings`/`channels` for GitOps. |
+| sdrangel.startup.deviceSettings | object | `{}` | Device settings to apply (PATCHed over the current ones), using the REST API's names, e.g. LimeSDR `{antennaPath: 3, gain: 40, devSampleRate: 4096000}`. |
+| sdrangel.startup.channels | list | `[]` | Channel settings to apply, by channel index, e.g. `[{index: 0, settings: {channelSampleRate: 2048000, protocol: 1}}]`. |
+| sdrangel.startup.startDevice | bool | `true` | Start the device after applying the settings. |
 | sdrangel.extraArgs | list | `[]` | Extra command-line arguments for sdrangelsrv. |
 | sdrangel.extraEnv | list | `[]` | Extra environment variables for the sdrangelsrv container. |
 | usb.enabled | bool | `true` | Mount the node's USB bus into the pod. |
@@ -704,7 +769,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | priorityClassName | string | `""` | Priority class name for sdrangelsrv. |
 | terminationGracePeriodSeconds | int | `30` | Grace period so SDRangel can save its settings on shutdown. |
 | startupProbe | object | `{"failureThreshold":60,"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":5,"timeoutSeconds":5}` | Startup probe for sdrangelsrv. Allows 5 minutes: without an FFTW wisdom file, SDRangel blocks its API for about 2 minutes per FFT size it plans at startup (see the README). |
-| livenessProbe | object | `{"failureThreshold":3,"periodSeconds":30,"tcpSocket":{"port":"api"},"timeoutSeconds":5}` | Liveness probe for sdrangelsrv. |
+| livenessProbe | object | `{"failureThreshold":10,"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":30,"timeoutSeconds":5}` | Liveness probe for sdrangelsrv. An HTTP check catches a hung main thread; 10 x 30s tolerates FFTW planning, which blocks the API for ~2 minutes per FFT size without wisdom. |
 | readinessProbe | object | `{"httpGet":{"path":"/sdrangel","port":"api"},"periodSeconds":15,"timeoutSeconds":5}` | Readiness probe for sdrangelsrv. |
 | extraVolumes | list | `[]` | Extra volumes for the sdrangelsrv pod. |
 | extraVolumeMounts | list | `[]` | Extra volume mounts for the sdrangelsrv container. |

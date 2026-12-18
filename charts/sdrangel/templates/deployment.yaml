@@ -21,6 +21,7 @@ spec:
         {{- if .Values.mcp.enabled }}
         checksum/mcp-configurator: {{ include (print $.Template.BasePath "/configmap-mcp.yaml") . | sha256sum }}
         {{- end }}
+        checksum/launcher: {{ include (print $.Template.BasePath "/configmap-server.yaml") . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -55,8 +56,20 @@ spec:
         - name: sdrangelsrv
           image: {{ include "sdrangel.serverImage" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          # The image's /start.sh needs an interactive TTY, so run the server directly.
+          # The image's /start.sh needs an interactive TTY, so the chart's launcher
+          # runs the server instead: it forwards stop signals, checks the SDR
+          # opened and applies sdrangel.startup (see files/sdrangel-launcher.py).
           command:
+            - python3
+            - -u
+            - /opt/sdrangel-chart/sdrangel-launcher.py
+            - /opt/sdrangel-chart/startup.json
+            - "--"
+            {{- with .Values.sdrangel.cpuAffinity }}
+            - taskset
+            - -c
+            - {{ . | quote }}
+            {{- end }}
             - /opt/install/sdrangel/bin/sdrangelsrv
           args:
             # Bind every interface: the gateway and the in-pod MCP server both
@@ -148,6 +161,9 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           volumeMounts:
+            - name: launcher
+              mountPath: /opt/sdrangel-chart
+              readOnly: true
             - name: config
               mountPath: /home/sdr/.config
             - name: captures
@@ -204,6 +220,9 @@ spec:
             {{- end }}
         {{- end }}
       volumes:
+        - name: launcher
+          configMap:
+            name: {{ include "sdrangel.fullname" . }}-launcher
         - name: config
           {{- if .Values.persistence.config.enabled }}
           persistentVolumeClaim:

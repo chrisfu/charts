@@ -5,7 +5,7 @@ description: >-
   with the optional SDRangelCli web UI behind an authenticating gateway and the
   optional built-in MCP server for AI assistants such as Claude.
 type: application
-version: 0.3.0
+version: 0.4.0
 appVersion: "8.2.0"
 kubeVersion: ">=1.23.0-0"
 home: https://www.sdrangel.org
@@ -30,15 +30,17 @@ annotations:
   artifacthub.io/license: GPL-3.0-or-later
   artifacthub.io/changes: |
     - kind: added
-      description: Separate <release>-remote-tcp Service (sdrangel.remoteTcp.service) so the Remote TCP sink can go on the LAN without exposing the REST API
-    - kind: changed
-      description: The REST API Service no longer carries the Remote TCP port
+      description: sdrangel.startup applies device and channel settings (and optionally a preset) every time sdrangelsrv starts, stopping the device while it changes them
     - kind: added
-      description: networkPolicy.remoteTcpFrom to restrict who can reach the Remote TCP sink
-    - kind: changed
-      description: Startup probe allows 5 minutes, covering FFTW planning without a wisdom file
+      description: sdrangel.startup.requireDeviceHwType restarts the container when the SDR was not opened, e.g. while the previous pod still held it
     - kind: added
-      description: README covers sharing one MetalLB IP between MCP and Remote TCP, FFTW wisdom timings, the Remote TCP protocol setting and creating Secrets for Argo CD
+      description: sdrangel.cpuAffinity pins sdrangelsrv to chosen CPUs with taskset (off by default), for big.LITTLE boards
+    - kind: changed
+      description: sdrangelsrv runs under a small launcher that forwards stop signals, so SDRangel still saves its settings on shutdown
+    - kind: changed
+      description: Liveness probe is an HTTP check with a 5 minute tolerance, so a hung API is restarted
+    - kind: fixed
+      description: The MCP sidecar exits on SIGTERM, so deleting the pod no longer waits out the 30 second grace period
   artifacthub.io/images: |
     - name: sdrangelsrv
       image: f4exb06/sdrangelsrv:v8.2.0

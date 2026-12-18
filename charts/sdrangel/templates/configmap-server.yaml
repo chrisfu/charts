@@ -1,0 +1,30 @@
+{{- $s := .Values.sdrangel.startup }}
+{{- $hw := $s.requireDeviceHwType }}
+{{- if and (not $hw) .Values.sdrangel.remoteTcp.enabled }}
+{{- $hw = .Values.sdrangel.remoteTcp.hwType }}
+{{- end }}
+{{- if eq $hw "-" }}
+{{- $hw = "" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "sdrangel.fullname" . }}-launcher
+  labels:
+    {{- include "sdrangel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+data:
+  sdrangel-launcher.py: |
+    {{- .Files.Get "files/sdrangel-launcher.py" | nindent 4 }}
+  startup.json: |
+    {{- dict
+          "apiPort" (int .Values.sdrangel.apiPort)
+          "delaySeconds" (int $s.delaySeconds)
+          "timeoutSeconds" (int $s.timeoutSeconds)
+          "deviceSet" (int $s.deviceSet)
+          "requireDevice" (dict "hwType" ($hw | default ""))
+          "preset" ($s.preset | default dict)
+          "deviceSettings" ($s.deviceSettings | default dict)
+          "channels" ($s.channels | default list)
+          "startDevice" $s.startDevice
+        | toPrettyJson | nindent 4 }}

@@ -18,6 +18,7 @@ Configuration (environment):
 
 import json
 import os
+import signal
 import sys
 import time
 import urllib.error
@@ -113,6 +114,9 @@ def main():
 
 
 if __name__ == "__main__":
+    # As PID 1 the sidecar gets no default SIGTERM handling: without this,
+    # every pod deletion waits out the full termination grace period.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         main()
     except KeyboardInterrupt:

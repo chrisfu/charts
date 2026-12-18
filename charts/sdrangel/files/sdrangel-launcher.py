@@ -12,9 +12,10 @@ clean shutdown) and exits with its exit code. Meanwhile it:
      error if not, so Kubernetes restarts the container once the previous
      process has let go of the USB device,
   3. optionally stops the device, loads a preset and/or applies device and
-     channel settings, then starts the device again. Settings are only
-     changed while the device is stopped: sdrangelsrv 8.2 can jam the
-     Remote TCP sink if its settings change while the device is running.
+     channel settings (including the Remote TCP sink's sample depth), then
+     starts the device again. Settings are only changed while the device is
+     stopped: changing the Remote TCP sink's settings while it runs has been
+     seen to leave clients without data.
 """
 
 import json
@@ -81,6 +82,13 @@ def settings_key(payload):
     return keys[0]
 
 
+def remote_tcp_sink_index(api, index):
+    for ch in api.get("/deviceset/%d" % index).get("channels", []):
+        if ch.get("id") == "RemoteTCPSink":
+            return int(ch.get("index", 0))
+    return None
+
+
 def patch_settings(api, path, settings, what):
     current = api.get(path)
     key = settings_key(current)
@@ -128,7 +136,8 @@ def configure(cfg, api, child):
     preset = cfg.get("preset")
     device_settings = cfg.get("deviceSettings")
     channels = cfg.get("channels") or []
-    if not (preset or device_settings or channels):
+    sample_bits = cfg.get("remoteTcpSampleBits")
+    if not (preset or device_settings or channels or sample_bits):
         return
 
     was_running = device_state(api, index) == "running"
@@ -174,13 +183,24 @@ def configure(cfg, api, child):
     if device_settings:
         patch_settings(api, "/deviceset/%d/device/settings" % index, device_settings, "device")
 
+    # Channel settings by index. Read after the preset, which can replace
+    # the channels. Explicit startup.channels entries win over sampleBits.
+    channel_settings = {}
+    sink = None
+    if sample_bits:
+        sink = remote_tcp_sink_index(api, index)
+        if sink is None:
+            log("WARNING: no Remote TCP sink in device set %d, not setting sampleBits" % index)
+        else:
+            channel_settings[sink] = {"sampleBits": int(sample_bits)}
     for ch in channels:
-        patch_settings(
-            api,
-            "/deviceset/%d/channel/%d/settings" % (index, int(ch.get("index", 0))),
-            ch.get("settings", {}),
-            "channel %s" % ch.get("index", 0),
-        )
+        i = int(ch.get("index", 0))
+        channel_settings.setdefault(i, {}).update(ch.get("settings", {}))
+
+    for i, settings in sorted(channel_settings.items()):
+        patch_settings(api, "/deviceset/%d/channel/%d/settings" % (index, i), settings, "channel %d" % i)
+        if i == sink:
+            log("set Remote TCP sink sampleBits to %s" % settings["sampleBits"])
 
     if cfg.get("startDevice", True):
         api.call("POST", "/deviceset/%d/device/run" % index)

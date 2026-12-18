@@ -1,6 +1,6 @@
 # SDRangel
 
-![Version: 0.4.0](https://img.shields.io/badge/Version-0.4.0-informational?style=flat-square)
+![Version: 0.4.0](https://img.shields.io/badge/Version-0.5.0-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ![AppVersion: 8.2.0](https://img.shields.io/badge/AppVersion-8.2.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
@@ -441,7 +441,9 @@ Like the REST API, the Remote TCP protocol has **no authentication**, and a conn
 
 **Sample rates:** the sink resamples the device's rate down to its `channelSampleRate` on a single CPU thread. Choose rates related by a power of two, e.g. a 4.096 MS/s device into a 2.048 MS/s sink (an exact /2). A non-integer ratio such as 5 MS/s into 2.048 MS/s costs far more CPU. On a small ARM core it can't keep up: the log fills with `SampleSinkFifo: (RemoteTCPSink [0:0]) overflow`, and clients connect but receive nothing. See also [CPU affinity](#cpu-affinity-on-biglittle-boards).
 
-> **Known issue in sdrangelsrv 8.2:** changing the Remote TCP sink's settings (protocol, sample rate) while its device is running, or still stopping, can jam the sink. Clients then get nothing, and deleting the channel hangs the whole server until the pod restarts. Stop the device first, wait until it reports `idle`, change the settings, then start it again. The chart's [startup settings](#keeping-settings-across-restarts) follow this order.
+**Sample depth:** on its own, the sink sends 8-bit samples. This image is a 16-bit build, and on a quiet band the signal is smaller than one 8-bit step, so every sample rounds to zero: clients connect and buffer but show a flat spectrum at about -380 dB, while strong signals such as a DAB multiplex still come through. The chart sets `sdrangel.remoteTcp.sampleBits: 16` by default, applied by the [launcher](#keeping-settings-across-restarts) at every start. At 16 bits a 2.048 MS/s stream is about 65 Mbit/s before compression, twice the 8-bit rate. If you need 8-bit for bandwidth (Wi-Fi, WAN), set `sampleBits: 8` and raise the sink's `gain`, which is applied before the samples are rounded.
+
+> **Precaution:** changing the Remote TCP sink's settings while its device is running has been seen to leave clients without data, and deleting the channel once hung the server until the pod restarted. Stopping the device first, waiting for `idle`, then changing settings is safer. The chart's [startup settings](#keeping-settings-across-restarts) follow this order.
 
 ### Share one LAN IP between the MCP server and Remote TCP (MetalLB)
 
@@ -648,8 +650,7 @@ sdrangel:
     channels:
       - index: 0                   # the Remote TCP sink
         settings:
-          channelSampleRate: 2048000
-          sampleBits: 8
+          channelSampleRate: 2048000   # sampleBits comes from remoteTcp.sampleBits
           protocol: 1              # SDRangel (SDRA); 0 = RTL0 for rtl_tcp clients
 ```
 
@@ -703,8 +704,9 @@ DSP load grows with sample rate and channel count. Start with something like `re
 | API, web UI and MCP stop responding for minutes (MCP sidecar logs `waiting for SDRangel: timed out`) | SDRangel is planning FFTs without a wisdom file. Generate one; see [FFTW wisdom](#fftw-wisdom-strongly-recommended). |
 | Settings lost after a restart | Device sets aren't restored, and `--remote-tcp` starts from defaults. Put the settings in [`sdrangel.startup`](#keeping-settings-across-restarts). Keep `persistence.config.enabled=true` for SDRangel's own settings, which it saves on a clean shutdown. |
 | `Failed to find device with hwType "LimeSDR"` after a restart | The SDR was still being released by the previous pod. With Remote TCP (or `sdrangel.startup.requireDeviceHwType`) set, the launcher exits after 30 seconds and Kubernetes restarts the container until the SDR opens. `sdrangel.startup.delaySeconds: 10` can avoid the first failure. |
-| Remote TCP clients connect but get no samples; `RemoteTCPSink [0:0]) overflow` floods the log | The sink can't keep up. Use a power-of-two rate ratio, lower the device rate, or pin to fast cores; see [Share the SDR with other apps](#share-the-sdr-with-other-apps-remote-tcp). If it started after changing the sink's settings while running, restart the pod. |
-| The API stops answering after deleting or reconfiguring a Remote TCP channel | The known sdrangelsrv 8.2 issue above. The liveness probe restarts the container after 5 minutes, or delete the pod. |
+| Remote TCP clients connect but get no samples; `RemoteTCPSink [0:0]) overflow` floods the log | The sink can't keep up. Use a power-of-two rate ratio, lower the device rate, or pin to fast cores; see [Share the SDR with other apps](#share-the-sdr-with-other-apps-remote-tcp). |
+| Remote TCP clients connect and buffer, but the spectrum is flat at about -380 dB, the waterfall is blank and demodulators read -150 dB; strong signals such as DAB work | The sink is sending 8-bit samples and weak signals round to zero. Set `sdrangel.remoteTcp.sampleBits: 16` (the default), or raise the sink's gain. A raw `nc` test on the port looks stalled here because zeros compress to almost nothing, so don't use its throughput as a health check. |
+| The API stops answering after deleting or reconfiguring a Remote TCP channel | This has been seen once with sdrangelsrv 8.2; see the precaution above. The liveness probe restarts the container after 5 minutes, or delete the pod. |
 
 ## Parameters
 
@@ -735,6 +737,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | sdrangel.remoteTcp.port | int | `1234` | Port the Remote TCP sink listens on inside the pod. |
 | sdrangel.remoteTcp.hwType | string | `""` | Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`. Required unless `serial` is set: sdrangelsrv will not start with neither. |
 | sdrangel.remoteTcp.serial | string | `""` | Serial number of the device to share. Required unless `hwType` is set; use it to pick one of several devices of the same type. |
+| sdrangel.remoteTcp.sampleBits | int | `16` | Bits per I/Q sample the Remote TCP sink sends: 8, 16, 24 or 32. This image is a 16-bit build: at 8 bits, weak signals round to zero and clients see a flat spectrum (see "Sample depth" in the README). 16 roughly doubles LAN bandwidth; for Wi-Fi or WAN clients use 8 and raise the sink's gain. |
 | sdrangel.remoteTcp.service.type | string | `"ClusterIP"` | Remote TCP service type, e.g. `LoadBalancer` for SDR++/GQRX clients on your LAN. |
 | sdrangel.remoteTcp.service.port | int | `1234` | Remote TCP service port. |
 | sdrangel.remoteTcp.service.nodePort | string | `""` | Node port when type is NodePort. |

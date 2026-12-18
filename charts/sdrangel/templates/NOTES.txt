@@ -96,4 +96,6 @@ NOTE: no nodeSelector or affinity is set. If your SDR is plugged into one
 {{- end }}
 {{- end }}
    Sharing: {{ .Values.sdrangel.remoteTcp.hwType | default .Values.sdrangel.remoteTcp.serial }}. The protocol has no authentication, and clients can retune the SDR.
+   Samples are sent at {{ .Values.sdrangel.remoteTcp.sampleBits }} bits (sdrangel.remoteTcp.sampleBits).
+{{- if eq (int .Values.sdrangel.remoteTcp.sampleBits) 8 }} At 8 bits, weak signals round to zero: raise the sink's gain.{{ end }}
 {{- end }}

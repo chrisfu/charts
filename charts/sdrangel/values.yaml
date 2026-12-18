@@ -60,6 +60,11 @@ sdrangel:
     # -- Serial number of the device to share. Required unless `hwType` is set;
     # use it to pick one of several devices of the same type.
     serial: ""
+    # -- Bits per I/Q sample the Remote TCP sink sends: 8, 16, 24 or 32. This
+    # image is a 16-bit build: at 8 bits, weak signals round to zero and clients
+    # see a flat spectrum (see "Sample depth" in the README). 16 roughly doubles
+    # LAN bandwidth; for Wi-Fi or WAN clients use 8 and raise the sink's gain.
+    sampleBits: 16
     ## Service for the Remote TCP sink, separate from the REST API so you can
     ## put it on your LAN without exposing the API. Like the API, the Remote
     ## TCP protocol has no authentication, and a client can retune the SDR:

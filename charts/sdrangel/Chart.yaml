@@ -5,8 +5,8 @@ description: >-
   with the optional SDRangelCli web UI behind an authenticating gateway and the
   optional built-in MCP server for AI assistants such as Claude.
 type: application
-version: 0.5.0
-appVersion: "8.2.0"
+version: 0.6.0
+appVersion: "8.3.0"
 kubeVersion: ">=1.23.0-0"
 home: https://www.sdrangel.org
 icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
@@ -29,15 +29,13 @@ maintainers:
 annotations:
   artifacthub.io/license: GPL-3.0-or-later
   artifacthub.io/changes: |
-    - kind: added
-      description: sdrangel.remoteTcp.sampleBits sets the Remote TCP sink's sample depth at every start
     - kind: changed
-      description: The Remote TCP sink now sends 16-bit samples by default (was 8), because 8-bit samples round weak signals to zero on this 16-bit build. This roughly doubles LAN bandwidth; set sampleBits to 8 for Wi-Fi or WAN clients
+      description: SDRangel 8.3.0. The default sdrangelsrv image is now ghcr.io/chrisfu/sdrangelsrv, built from f4exb/sdrangel-docker for every SDRangel release (no f4exb06/sdrangelsrv image exists for 8.3.0). Same user, paths and plugins; a 340 MB download instead of 1.6 GB, and the DSD and Angel61 voice codecs work without an AMBE dongle
     - kind: changed
-      description: README softens the Remote TCP "known issue" to a precaution and adds a troubleshooting entry for a flat -380 dB spectrum
+      description: GitHub Container Registry avoids Docker Hub's anonymous pull rate limits
   artifacthub.io/images: |
     - name: sdrangelsrv
-      image: f4exb06/sdrangelsrv:v8.2.0
+      image: ghcr.io/chrisfu/sdrangelsrv:v8.3.0
       platforms:
         - linux/arm64
     - name: sdrangelcli

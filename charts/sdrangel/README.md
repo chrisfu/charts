@@ -1,6 +1,6 @@
 # SDRangel
 
-![Version: 0.4.0](https://img.shields.io/badge/Version-0.6.0-informational?style=flat-square)
+![Version: 0.7.0](https://img.shields.io/badge/Version-0.7.0-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
 ![AppVersion: 8.3.0](https://img.shields.io/badge/AppVersion-8.3.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
@@ -700,6 +700,18 @@ sdrangel:
 
 The chart runs sdrangelsrv under `taskset -c 4-7`, so all its threads, including channels added later, stay on those cores. Other pods can still use them; this only restricts SDRangel. Leave `cpuAffinity` empty on boards whose cores are all the same.
 
+### Log volume
+
+SDRangel logs at `debug` level by default, and at that level its web server logs two or three lines for every request. The chart's health checks and the MCP server's polling alone add up to about 3.5 MB a day. The chart sets `sdrangel.logLevel: info`, which drops those lines but keeps startup, device and error messages. The launcher applies it as soon as the REST API answers, so the first seconds of each start, including plugin loading, can still log at the level SDRangel last saved. When troubleshooting, set `logLevel: debug`; to change it without a restart, `PUT /sdrangel/logging` with `{"consoleLevel": "debug"}`.
+
+The kubelet, not the chart, caps how much log a container keeps on the node. k3s keeps up to 5 files of 10 MiB per container by default. On a node with little storage, lower that in `/etc/rancher/k3s/config.yaml` and restart k3s:
+
+```yaml
+kubelet-arg:
+  - container-log-max-size=2Mi
+  - container-log-max-files=3
+```
+
 ### Resources
 
 DSP load grows with sample rate and channel count. Start with something like `requests: {cpu: 500m, memory: 256Mi}` and watch `kubectl top pod`. Leave CPU limits off: CFS throttling causes sample drops and audio glitches.
@@ -753,6 +765,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | sdrangel.scratch | bool | `false` | Ignore any saved configuration and start from scratch (`--scratch`). Useful for recovery. |
 | sdrangel.soapy | bool | `false` | Enable SoapySDR device support (`--soapy`). |
 | sdrangel.fftwWisdomFile | string | `""` | Path inside the container to an FFTW wisdom file (`-w`). Generating one speeds up FFTs on small ARM boards. See the README. |
+| sdrangel.logLevel | string | `"info"` | Lowest level sdrangelsrv logs to stdout: `debug`, `info`, `warning` or `error`. At `debug`, every probe and API call logs two or three lines. Applied by the launcher at every start; `""` keeps SDRangel's saved setting. |
 | sdrangel.remoteTcp.enabled | bool | `false` | Start the Remote TCP sink (`--remote-tcp`). |
 | sdrangel.remoteTcp.port | int | `1234` | Port the Remote TCP sink listens on inside the pod. |
 | sdrangel.remoteTcp.hwType | string | `""` | Hardware type to share, e.g. `LimeSDR`, `RTLSDR`, `HackRF`, `SDRplayV3`, `AirspyHF`. Required unless `serial` is set: sdrangelsrv will not start with neither. |

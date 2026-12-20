@@ -48,6 +48,10 @@ sdrangel:
   # -- Path inside the container to an FFTW wisdom file (`-w`). Generating one
   # speeds up FFTs on small ARM boards. See the README.
   fftwWisdomFile: ""
+  # -- Lowest level sdrangelsrv logs to stdout: `debug`, `info`, `warning` or
+  # `error`. At `debug`, every probe and API call logs two or three lines.
+  # Applied by the launcher at every start; `""` keeps SDRangel's saved setting.
+  logLevel: info
   ## Remote TCP sink: share a physical SDR over the network with rtl_tcp style
   ## clients (SDR++, another SDRangel, ...). Adds a port to the API service.
   remoteTcp:

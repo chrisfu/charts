@@ -7,7 +7,8 @@ The launcher is the container's main process. It starts sdrangelsrv as a
 child, forwards stop signals to it (so SDRangel still saves its settings on a
 clean shutdown) and exits with its exit code. Meanwhile it:
 
-  1. waits for the REST API (FFTW planning can block it for minutes),
+  1. waits for the REST API (FFTW planning can block it for minutes), then
+     sets the console log level,
   2. optionally checks that the expected SDR was opened, and exits with an
      error if not, so Kubernetes restarts the container once the previous
      process has let go of the USB device,
@@ -98,12 +99,30 @@ def patch_settings(api, path, settings, what):
     log("applied %s settings: %s" % (what, ", ".join(sorted(settings))))
 
 
+def set_log_level(api, level):
+    # PUT replaces every logging option, so keep the file ones as they are.
+    # sdrangelsrv saves the level with its settings and restores it at start;
+    # applying it every time keeps the chart's value in charge.
+    try:
+        current = api.get("/logging")
+        current["consoleLevel"] = level
+        current.setdefault("dumpToFile", 0)
+        result = api.call("PUT", "/logging", current)
+        log("console log level is %s" % result.get("consoleLevel", level))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        log("WARNING: could not set the log level to %s: %r" % (level, e))
+
+
 def configure(cfg, api, child):
     timeout = int(cfg.get("timeoutSeconds", 900))
     index = int(cfg.get("deviceSet", 0))
 
     wait_for("the REST API", lambda: api.get(""), timeout, child)
     log("REST API is up")
+
+    log_level = cfg.get("logLevel")
+    if log_level:
+        set_log_level(api, log_level)
 
     require = cfg.get("requireDevice") or {}
     hw_type = require.get("hwType")

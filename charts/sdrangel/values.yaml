@@ -19,13 +19,14 @@ fullnameOverride: ""
 # -- Labels added to every resource the chart creates.
 commonLabels: {}
 
-## sdrangelsrv container image.
-## NOTE: the upstream images on Docker Hub are currently published for
-## linux/arm64 only. On amd64 nodes, build your own from
+## sdrangelsrv container image, linux/arm64 only. The default is built by
+## https://github.com/chrisfu/sdrangelsrv-docker for every SDRangel release: a
+## smaller drop-in replacement for f4exb06/sdrangelsrv (see "Container images"
+## in the README). On amd64 nodes, build your own from
 ## https://github.com/f4exb/sdrangel-docker and override repository/tag.
 image:
-  # -- sdrangelsrv image repository.
-  repository: f4exb06/sdrangelsrv
+  # -- sdrangelsrv image repository. `f4exb06/sdrangelsrv` (with `tag: v8.2.0`) is the upstream image.
+  repository: ghcr.io/chrisfu/sdrangelsrv
   # -- sdrangelsrv image tag. Defaults to `v` + the chart appVersion.
   tag: ""
   # -- Image pull policy.

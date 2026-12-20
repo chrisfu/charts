@@ -1,8 +1,8 @@
 # SDRangel
 
-![Version: 0.4.0](https://img.shields.io/badge/Version-0.5.0-informational?style=flat-square)
+![Version: 0.4.0](https://img.shields.io/badge/Version-0.6.0-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
-![AppVersion: 8.2.0](https://img.shields.io/badge/AppVersion-8.2.0-informational?style=flat-square)
+![AppVersion: 8.3.0](https://img.shields.io/badge/AppVersion-8.3.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
 
 Run [SDRangel](https://www.sdrangel.org) headless on Kubernetes. This chart deploys `sdrangelsrv`, the GUI-less SDRangel server. You can also enable the [SDRangelCli](https://github.com/f4exb/sdrangelcli) web UI, behind a password-protected gateway, and SDRangel's built-in **MCP server**, so an AI assistant such as Claude can tune and decode for you.
@@ -26,6 +26,7 @@ Then follow the instructions `helm install` prints.
 
 - [Introduction](#introduction)
 - [Prerequisites](#prerequisites)
+- [Container images](#container-images)
 - [Installing the chart](#installing-the-chart)
 - [Deploying with Argo CD](#deploying-with-argo-cd)
 - [Uninstalling the chart](#uninstalling-the-chart)
@@ -83,10 +84,29 @@ How the chart handles some upstream quirks:
 ## Prerequisites
 
 - Kubernetes 1.23+ and Helm 3.8+.
-- **An `arm64` node for the upstream images.** Docker Hub only publishes `linux/arm64` builds of `f4exb06/sdrangelsrv` and `f4exb06/sdrangelcli`, which suits a Raspberry Pi, a Turing Pi RK1 or an Orange Pi. On `amd64`, build the images from [sdrangel-docker](https://github.com/f4exb/sdrangel-docker), then set `image.repository`, `image.tag`, `web.image.repository` and `web.image.tag`.
+- **An `arm64` node.** The images are published for `linux/arm64` only, which suits a Raspberry Pi, a Turing Pi RK1 or an Orange Pi. On `amd64`, build the images from [sdrangel-docker](https://github.com/f4exb/sdrangel-docker), then set `image.repository`, `image.tag`, `web.image.repository` and `web.image.tag`. See [Container images](#container-images).
 - A USB SDR plugged into one node, with [udev rules](#preparing-the-node-udev-rules-for-sdr-hardware) installed on that node.
 - A storage class for the settings volume. The k3s `local-path` class works well.
 - Optional: an ingress controller (ingress-nginx, Traefik, ...) or a load balancer implementation (MetalLB, k3s ServiceLB, ...).
+
+## Container images
+
+The chart runs `ghcr.io/chrisfu/sdrangelsrv` by default, tagged `v` + the chart's `appVersion`. These images are built by [chrisfu/sdrangelsrv-docker](https://github.com/chrisfu/sdrangelsrv-docker) for every SDRangel release, from SDRangel's own [sdrangel-docker](https://github.com/f4exb/sdrangel-docker) recipe, and tested before they are published. They are a drop-in replacement for the upstream `f4exb06/sdrangelsrv`:
+
+- the same user (`sdr`, 1000:1000, in `plugdev`), paths, entrypoint and plugins, and 16-bit samples;
+- a 340 MB download (905 MB on disk), instead of 1.6 GB (4.1 GB);
+- the DSD demodulator (DMR, D-STAR, P25, YSF, NXDN) decodes voice without an AMBE dongle, and Angel61 V1 voice works. Both codecs are installed in the upstream image but not built in;
+- published on GitHub Container Registry, which has no anonymous pull rate limit like Docker Hub's. The same images are on Docker Hub as `chrisfu/sdrangelsrv`.
+
+To use the upstream image instead (the latest is 8.2.0):
+
+```yaml
+image:
+  repository: f4exb06/sdrangelsrv
+  tag: v8.2.0
+```
+
+The web UI's `sdrangelcli` image still comes from `f4exb06/sdrangelcli`.
 
 ## Installing the chart
 
@@ -719,7 +739,7 @@ Generated from `values.yaml` with [helm-docs](https://github.com/norwoodj/helm-d
 | nameOverride | string | `""` | Override the chart name used in resource names. |
 | fullnameOverride | string | `""` | Override the full resource name prefix. |
 | commonLabels | object | `{}` | Labels added to every resource the chart creates. |
-| image.repository | string | `"f4exb06/sdrangelsrv"` | sdrangelsrv image repository. |
+| image.repository | string | `"ghcr.io/chrisfu/sdrangelsrv"` | sdrangelsrv image repository. `f4exb06/sdrangelsrv` (with `tag: v8.2.0`) is the upstream image. |
 | image.tag | string | `""` | sdrangelsrv image tag. Defaults to `v` + the chart appVersion. |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy. |
 | imagePullSecrets | list | `[]` | Image pull secrets for private registries, e.g. `[{name: my-registry}]`. |

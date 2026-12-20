@@ -1,0 +1,27 @@
+# Claude Code local settings and session files
+.claude/
+
+# Packaged charts and chart-releaser working directories
+*.tgz
+.cr-release-packages/
+.cr-index/
+
+# Chart dependencies downloaded by `helm dependency build`
+charts/*/charts/
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS cruft
+.DS_Store
+Thumbs.db
+
+# Local environment and secrets
+.env
+.env.*
+*.kubeconfig
+kubeconfig*

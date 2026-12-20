@@ -17,6 +17,55 @@ entries:
   sdrangel:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: SDRangel 8.3.0. The default sdrangelsrv image is now ghcr.io/chrisfu/sdrangelsrv, built from f4exb/sdrangel-docker for every SDRangel release (no f4exb06/sdrangelsrv image exists for 8.3.0). Same user, paths and plugins; a 340 MB download instead of 1.6 GB, and the DSD and Angel61 voice codecs work without an AMBE dongle
+        - kind: changed
+          description: GitHub Container Registry avoids Docker Hub's anonymous pull rate limits
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: ghcr.io/chrisfu/sdrangelsrv:v8.3.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.3.0
+    created: "2026-12-20T18:31:30.116937069Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: 8b9d6c4b60c622a8984d2dfcd33fe88c052835a16102c874bf253ca263f6d19a
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.6.0/sdrangel-0.6.0.tgz
+    version: 0.6.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: added
           description: sdrangel.remoteTcp.sampleBits sets the Remote TCP sink's sample depth at every start
         - kind: changed
@@ -310,4 +359,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T16:58:33.09687899Z"
+generated: "2026-12-20T18:31:30.116950244Z"

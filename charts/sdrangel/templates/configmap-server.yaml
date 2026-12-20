@@ -16,6 +16,12 @@
       "deviceSettings" ($s.deviceSettings | default dict)
       "channels" ($s.channels | default list)
       "startDevice" $s.startDevice }}
+{{- with .Values.sdrangel.logLevel }}
+{{- if not (has . (list "debug" "info" "warning" "error")) }}
+{{- fail (printf "sdrangel.logLevel must be debug, info, warning, error or empty, not %q" .) }}
+{{- end }}
+{{- $_ := set $cfg "logLevel" . }}
+{{- end }}
 {{- if and .Values.sdrangel.remoteTcp.enabled .Values.sdrangel.remoteTcp.sampleBits }}
 {{- $_ := set $cfg "remoteTcpSampleBits" (int .Values.sdrangel.remoteTcp.sampleBits) }}
 {{- end }}

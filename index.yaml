@@ -396,6 +396,20 @@ entries:
     version: 0.3.7
   wipeout-rewrite:
   - apiVersion: v2
+    appVersion: b425ecb3-5ceb7738
+    created: "2026-12-23T15:06:15.111993001Z"
+    description: wipEout-Rewrite... for Kubernetes
+    digest: 6cb247615719f0bdb2a99da595c689c4ae99745bf0e9c79fb6bdffb9ca0b567f
+    icon: https://github.com/chrisfu/charts/blob/main/charts/wipeout-rewrite/wipeout-rewrite.png
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: wipeout-rewrite
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.1/wipeout-rewrite-0.1.1.tgz
+    version: 0.1.1
+  - apiVersion: v2
     appVersion: sha-0c4f0614
     created: "2023-09-08T17:54:23.482400345Z"
     description: wipEout-Rewrite... for Kubernetes
@@ -406,4 +420,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-20T20:11:02.941779878Z"
+generated: "2026-12-23T15:06:15.11200669Z"

@@ -1,0 +1,121 @@
+name: Track swagger-ui upstream
+
+# Opens a PR bumping charts/swaggerui to the newest swaggerapi/swagger-ui
+# release. The PR has to pass lint-test (ct lint + install + helm test in kind)
+# before it merges, so a broken upstream release never gets published.
+on:
+  schedule:
+    - cron: "47 * * * *" # hourly
+  workflow_dispatch:
+
+concurrency:
+  group: update-swaggerui
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: swaggerapi/swagger-ui
+  CHART_DIR: charts/swaggerui
+  BRANCH_PREFIX: auto/swaggerui-
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      # The PAT matters: pushes and PRs made with GITHUB_TOKEN don't trigger
+      # workflows, so lint-test would never run and chart-release would never
+      # fire after the merge.
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.CHARTS_BOT_TOKEN }} # fine-grained PAT: Contents + Pull requests read & write on chrisfu/charts
+
+      - name: Find newest upstream release
+        id: resolve
+        run: |
+          # Only plain vX.Y.Z tags: skips latest, unstable, next-* and friends
+          LATEST=$(curl -fsS "https://hub.docker.com/v2/repositories/${IMAGE}/tags?page_size=100&name=v" \
+            | jq -r '.results[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          CURRENT=$(yq '.appVersion' "${CHART_DIR}/Chart.yaml")
+          if [ -z "$LATEST" ]; then
+            echo "::error::Could not list ${IMAGE} release tags"
+            exit 1
+          fi
+
+          NEWEST=$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -1)
+          UPDATE=false
+          if [ "$LATEST" != "$CURRENT" ] && [ "$NEWEST" = "$LATEST" ]; then
+            UPDATE=true
+          fi
+          MAJOR=false
+          if [ "${LATEST%%.*}" != "${CURRENT%%.*}" ]; then
+            MAJOR=true
+          fi
+
+          echo "Chart appVersion: ${CURRENT} | upstream: ${LATEST} | update: ${UPDATE} | major: ${MAJOR}"
+          {
+            echo "current=${CURRENT}"
+            echo "latest=${LATEST}"
+            echo "update=${UPDATE}"
+            echo "major=${MAJOR}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open bump PR
+        if: steps.resolve.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CHARTS_BOT_TOKEN }}
+          CURRENT: ${{ steps.resolve.outputs.current }}
+          LATEST: ${{ steps.resolve.outputs.latest }}
+          MAJOR: ${{ steps.resolve.outputs.major }}
+        run: |
+          BRANCH="${BRANCH_PREFIX}${LATEST}"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch ${BRANCH} already exists, so its PR is already open or was closed by hand"
+            exit 0
+          fi
+
+          # A new major upstream release bumps the chart's minor version and
+          # waits for a human; anything else is a patch bump that merges itself
+          # once lint-test passes.
+          CHART_CURRENT=$(yq '.version' "${CHART_DIR}/Chart.yaml")
+          if [ "$MAJOR" = "true" ]; then
+            CHART_NEW=$(echo "$CHART_CURRENT" | awk -F. -v OFS=. '{$2 = $2 + 1; $3 = 0; print}')
+          else
+            CHART_NEW=$(echo "$CHART_CURRENT" | awk -F. -v OFS=. '{$3 = $3 + 1; print}')
+          fi
+          LATEST="$LATEST" CHART_NEW="$CHART_NEW" yq -i '
+            .appVersion = strenv(LATEST) | .appVersion style="double" |
+            .version = strenv(CHART_NEW)
+          ' "${CHART_DIR}/Chart.yaml"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "swaggerui ${CHART_NEW}: swagger-ui ${LATEST}"
+          git push origin "$BRANCH"
+
+          BODY="Bumps \`appVersion\` from \`${CURRENT}\` to \`${LATEST}\` and the chart from \`${CHART_CURRENT}\` to \`${CHART_NEW}\`.
+
+          Release notes: https://github.com/swagger-api/swagger-ui/releases/tag/${LATEST}"
+          if [ "$MAJOR" = "true" ]; then
+            BODY="${BODY}
+
+          **New major version: not set to auto-merge.** Check the upstream changes, then merge by hand."
+          fi
+          PR_URL=$(gh pr create --base main --head "$BRANCH" \
+            --title "swaggerui ${CHART_NEW}: swagger-ui ${LATEST}" --body "$BODY")
+          echo "Opened ${PR_URL}"
+
+          if [ "$MAJOR" != "true" ]; then
+            gh pr merge "$PR_URL" --auto --squash --delete-branch \
+              || echo "::warning::Could not enable auto-merge on ${PR_URL}; merge it by hand once lint-test passes"
+          fi
+
+          # Close older bump PRs this one supersedes (e.g. a version that
+          # failed lint-test and was overtaken by a newer upstream release)
+          gh pr list --state open --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"${BRANCH_PREFIX}\")) | select(.headRefName != \"${BRANCH}\") | .number" \
+            | while read -r OLD; do
+                gh pr close "$OLD" --delete-branch --comment "Superseded by ${PR_URL}"
+              done

@@ -55,7 +55,7 @@ The following table lists the configurable parameters of the swagger-ui chart an
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------| ------------------------------- |
 | **Image**                                                                   |
 | `image.repository`                                                          | swagger-ui Image name                                                                                              | `swaggerapi/swagger-ui`         |
-| `image.tag`                                                                 | swagger-ui Image tag                                                                                               | `v5.6.2`                        |
+| `image.tag`                                                                 | swagger-ui Image tag. Leave empty to use the chart's `appVersion`, which tracks upstream releases                 | `""`                            |
 | `image.pullPolicy`                                                          | swagger-ui Image pull policy                                                                                       | `IfNotPresent`                  |
 | `imagePullSecrets`                                                          | list of names of secrets containing docker registry credentials                                                    | `[]`                            |
 | **Swagger-UI**                                                              |

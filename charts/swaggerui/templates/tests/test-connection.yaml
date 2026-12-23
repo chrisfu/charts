@@ -1,0 +1,37 @@
+{{- /*
+Run by `helm test` (and by `ct install` in CI) against a live release. Checks
+that the image serves Swagger UI on the service port, and that it still honours
+the SWAGGER_JSON_URL contract this chart relies on: upstream's entrypoint
+writes the URL into swagger-initializer.js at startup.
+*/ -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ template "swagger-ui.fullname" . }}-test-connection"
+  labels:
+    app: {{ template "swagger-ui.name" . }}
+    chart: {{ template "swagger-ui.chart" . }}
+    release: {{ .Release.Name }}
+    heritage: {{ .Release.Service }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  containers:
+    - name: test
+      image: busybox:1.37
+      env:
+        - name: BASE
+          value: "http://{{ template "swagger-ui.fullname" . }}:{{ .Values.service.port }}"
+        - name: JSON_URL
+          value: {{ .Values.swaggerui.jsonUrl | quote }}
+      command: ["sh", "-c"]
+      args:
+        - |
+          set -e
+          echo "Checking ${BASE}/ serves Swagger UI"
+          wget -qO- "${BASE}/" | grep -q "<title>Swagger UI</title>"
+          echo "Checking swagger-initializer.js points at ${JSON_URL}"
+          wget -qO- "${BASE}/swagger-initializer.js" | grep -qF "\"${JSON_URL}\""
+          echo "OK"

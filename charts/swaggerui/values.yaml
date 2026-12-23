@@ -3,7 +3,8 @@
 ##
 image:
   repository: swaggerapi/swagger-ui
-  tag: v5.6.2
+  # Leave empty to use the chart's appVersion, which tracks upstream releases
+  tag: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -12,7 +13,7 @@ imagePullSecrets: []
 swaggerui:
   jsonUrl: https://petstore.swagger.io/v2/swagger.json
 
-## Configure the deployment resource 
+## Configure the deployment resource
 ##
 deployment:
   replicas: 1
@@ -61,13 +62,13 @@ ingress:
 ## Configure liveness and readiness probes
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-probes/
 ##
-#readinessProbe:
-#  httpGet:
-#    path: /
-#    port: http
-#  initialDelaySeconds: 60
-#  periodSeconds: 15
-#  timeoutSeconds: 10
+# readinessProbe:
+#   httpGet:
+#     path: /
+#     port: http
+#   initialDelaySeconds: 60
+#   periodSeconds: 15
+#   timeoutSeconds: 10
 
 livenessProbe:
   httpGet:

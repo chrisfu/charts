@@ -1,0 +1,51 @@
+name: Lint and test charts
+
+# No paths filter on purpose: this job is a required check on main, and a
+# required check that never runs leaves a PR blocked forever. With no chart
+# changes, it just passes after list-changed.
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # ct diffs against main to find changed charts
+
+      - uses: azure/setup-helm@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - uses: helm/chart-testing-action@v2
+
+      - name: List changed charts
+        id: list-changed
+        run: |
+          changed=$(ct list-changed --config ct.yaml)
+          echo "Changed charts: ${changed:-none}"
+          if [ -n "$changed" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # helm lint, yamllint, version bump vs main, maintainers
+      - name: Lint
+        if: steps.list-changed.outputs.changed == 'true'
+        run: ct lint --config ct.yaml
+
+      - uses: helm/kind-action@v1
+        if: steps.list-changed.outputs.changed == 'true'
+
+      # Installs each changed chart into kind, waits for it to be ready, and
+      # runs its `helm test` hooks (e.g. swaggerui's test-connection pod)
+      - name: Install and test
+        if: steps.list-changed.outputs.changed == 'true'
+        run: ct install --config ct.yaml

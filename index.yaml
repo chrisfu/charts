@@ -375,6 +375,26 @@ entries:
     version: 0.1.0
   swaggerui:
   - apiVersion: v2
+    appVersion: v5.6.2
+    created: "2026-12-23T15:43:12.737508958Z"
+    description: Swagger is an open-source software framework backed by a large ecosystem
+      of tools that helps developers design, build, document, and consume RESTful
+      Web services.
+    digest: a8635eac15eab21000caf2235f9f35547ec1d93ffa7f770d34c11151c2b850fb
+    home: https://swagger.io
+    icon: https://transfer.legal/wp-content/uploads/2016/12/logo-swagger.png
+    keywords:
+    - swagger
+    - ui
+    - RESTful
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: swaggerui
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/swaggerui-0.4.0/swaggerui-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
     appVersion: 5.6.2
     created: "2023-09-12T20:38:06.430964164Z"
     description: Swagger is an open-source software framework backed by a large ecosystem
@@ -420,4 +440,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-23T15:06:15.11200669Z"
+generated: "2026-12-23T15:43:12.737529928Z"

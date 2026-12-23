@@ -1,0 +1,9 @@
+# chart-testing config, used by .github/workflows/lint-test.yml
+# https://github.com/helm/chart-testing/blob/main/doc/ct_lint.md
+target-branch: main
+chart-dirs:
+  - charts
+# A PR that changes a chart must bump its version, or nothing gets released
+check-version-increment: true
+validate-maintainers: true
+helm-extra-args: --timeout 300s

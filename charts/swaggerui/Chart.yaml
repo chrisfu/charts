@@ -1,5 +1,5 @@
 apiVersion: v2
-appVersion: 5.6.2
+appVersion: "v5.6.2"
 description: Swagger is an open-source software framework backed by a large ecosystem
   of tools that helps developers design, build, document, and consume RESTful Web
   services.
@@ -13,4 +13,4 @@ maintainers:
 - email: chris@chrisfu.co.uk
   name: chrisfu
 name: swaggerui
-version: 0.3.7
+version: 0.4.0

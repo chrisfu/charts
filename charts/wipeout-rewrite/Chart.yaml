@@ -1,6 +1,9 @@
 apiVersion: v2
 name: wipeout-rewrite
 description: wipEout-Rewrite... for Kubernetes
+maintainers:
+- email: chris@chrisfu.co.uk
+  name: chrisfu
 type: application
 version: 0.1.0
 icon: https://github.com/chrisfu/charts/blob/main/charts/wipeout-rewrite/wipeout-rewrite.png

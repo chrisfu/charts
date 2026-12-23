@@ -21,3 +21,5 @@
 .idea/
 *.tmproj
 .vscode/
+# Argo CD Application manifests live alongside the chart but are not part of it
+argocd/

@@ -1,0 +1,40 @@
+# Argo CD Application for wipEout. Applied by hand:
+#   kubectl apply -f charts/wipeout-rewrite/argocd/wipeout-application.yaml
+#
+# New images flow in automatically: docker-wipeout-rewrite bumps this chart's
+# appVersion (and patch version) on every new build, and Argo picks the newest
+# chart matching targetRevision.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: wipeout
+  namespace: argo-cd
+spec:
+  project: default
+  source:
+    repoURL: https://chrisfu.github.io/charts
+    chart: wipeout-rewrite
+    # Semver range, not a pinned version: Argo resolves this against the Helm
+    # repo index on every refresh and picks the newest matching chart.
+    targetRevision: ">=0.1.0"
+    helm:
+      # Do NOT set image.tag - leaving it empty makes the chart use
+      # .Chart.AppVersion, which is what the pipeline bumps.
+      parameters:
+        - name: ingress.enabled
+          value: "true"
+        - name: ingress.hosts[0].host
+          value: wipeout.k8s.hardc0re.org.uk
+        - name: ingress.hosts[0].paths[0].path
+          value: /
+        - name: ingress.hosts[0].paths[0].pathType
+          value: ImplementationSpecific
+        - name: image.pullPolicy
+          value: Always
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: chris
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

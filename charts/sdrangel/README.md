@@ -1,8 +1,8 @@
 # SDRangel
 
-![Version: 0.7.0](https://img.shields.io/badge/Version-0.7.0-informational?style=flat-square)
+![Version: 0.7.1](https://img.shields.io/badge/Version-0.7.1-informational?style=flat-square)
 ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square)
-![AppVersion: 8.3.0](https://img.shields.io/badge/AppVersion-8.3.0-informational?style=flat-square)
+![AppVersion: 8.4.0](https://img.shields.io/badge/AppVersion-8.4.0-informational?style=flat-square)
 ![Platforms: linux/arm64](https://img.shields.io/badge/Platforms-linux%2Farm64-informational?style=flat-square)
 
 Run [SDRangel](https://www.sdrangel.org) headless on Kubernetes. This chart deploys `sdrangelsrv`, the GUI-less SDRangel server. You can also enable the [SDRangelCli](https://github.com/f4exb/sdrangelcli) web UI, behind a password-protected gateway, and SDRangel's built-in **MCP server**, so an AI assistant such as Claude can tune and decode for you.
@@ -97,6 +97,8 @@ The chart runs `ghcr.io/chrisfu/sdrangelsrv` by default, tagged `v` + the chart'
 - a 340 MB download (905 MB on disk), instead of 1.6 GB (4.1 GB);
 - the DSD demodulator (DMR, D-STAR, P25, YSF, NXDN) decodes voice without an AMBE dongle, and Angel61 V1 voice works. Both codecs are installed in the upstream image but not built in;
 - published on GitHub Container Registry, which has no anonymous pull rate limit like Docker Hub's. The same images are on Docker Hub as `chrisfu/sdrangelsrv`.
+
+New chart versions follow these images: within an hour of a new release image being published, a workflow in this repository opens a PR bumping `appVersion`. The PR installs the chart into a kind cluster on an arm64 runner and runs its helm test, and merges itself if that passes, which publishes the new chart version. A new SDRangel major version waits for a manual merge.
 
 To use the upstream image instead (the latest is 8.2.0):
 

@@ -17,6 +17,53 @@ entries:
   sdrangel:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: "SDRangel 8.4.0 (ghcr.io/chrisfu/sdrangelsrv:v8.4.0). Release notes: https://github.com/f4exb/sdrangel/releases/tag/v8.4.0"
+      artifacthub.io/images: |
+        - name: sdrangelsrv
+          image: ghcr.io/chrisfu/sdrangelsrv:v8.4.0
+          platforms:
+            - linux/arm64
+        - name: sdrangelcli
+          image: f4exb06/sdrangelcli:v4.0.2
+          platforms:
+            - linux/arm64
+        - name: nginx-unprivileged
+          image: nginxinc/nginx-unprivileged:1.29-alpine
+      artifacthub.io/license: GPL-3.0-or-later
+    apiVersion: v2
+    appVersion: 8.4.0
+    created: "2026-12-28T19:15:10.80043689Z"
+    description: Headless SDRangel (sdrangelsrv) software defined radio server for
+      Kubernetes, with the optional SDRangelCli web UI behind an authenticating gateway
+      and the optional built-in MCP server for AI assistants such as Claude.
+    digest: a95041c5219fade08ff061bf4d16c2d3390c30b3c6f8cfba9acbcc0844c71a54
+    home: https://www.sdrangel.org
+    icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
+    keywords:
+    - sdr
+    - software-defined-radio
+    - sdrangel
+    - limesdr
+    - rtl-sdr
+    - ham-radio
+    - mcp
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: chris@chrisfu.co.uk
+      name: chrisfu
+    name: sdrangel
+    sources:
+    - https://github.com/f4exb/sdrangel
+    - https://github.com/f4exb/sdrangelcli
+    - https://github.com/f4exb/sdrangel-docker
+    - https://github.com/chrisfu/charts/tree/main/charts/sdrangel
+    type: application
+    urls:
+    - https://github.com/chrisfu/charts/releases/download/sdrangel-0.7.1/sdrangel-0.7.1.tgz
+    version: 0.7.1
+  - annotations:
+      artifacthub.io/changes: |
         - kind: added
           description: sdrangel.logLevel (default info) sets the lowest level sdrangelsrv logs to stdout. At SDRangel's own default, debug, every health check and API call logs two or three lines; the launcher applies the level at every start
       artifacthub.io/images: |
@@ -460,4 +507,4 @@ entries:
     urls:
     - https://github.com/chrisfu/charts/releases/download/wipeout-rewrite-0.1.0/wipeout-rewrite-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-23T15:50:15.600429872Z"
+generated: "2026-12-28T19:15:10.800480982Z"

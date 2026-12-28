@@ -12,9 +12,61 @@ permissions:
   contents: read
 
 jobs:
+  # Charts whose images are arm64-only can't run in kind on an x86 runner, so
+  # they install here instead. Always runs, and lint-test fails unless it
+  # passes: lint-test is the required check, so auto-merge waits for this too.
+  install-arm64:
+    runs-on: ubuntu-24.04-arm
+    env:
+      ARM64_CHARTS: charts/sdrangel # space-separated
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - uses: helm/chart-testing-action@v2
+
+      - name: List changed arm64-only charts
+        id: list-changed
+        run: |
+          changed=""
+          for c in $(ct list-changed --config ct.yaml); do
+            case " ${ARM64_CHARTS} " in *" ${c} "*) changed="${changed:+${changed},}${c}" ;; esac
+          done
+          echo "Changed arm64-only charts: ${changed:-none}"
+          echo "charts=${changed}" >> "$GITHUB_OUTPUT"
+
+      - uses: helm/kind-action@v1
+        if: steps.list-changed.outputs.charts != ''
+
+      # Each chart's ci/*-values.yaml is installed in turn, e.g.
+      # charts/sdrangel/ci/arm64-values.yaml (no USB bus: the runner has no SDR)
+      - name: Install and test
+        if: steps.list-changed.outputs.charts != ''
+        env:
+          CHARTS: ${{ steps.list-changed.outputs.charts }}
+        run: ct install --config ct.yaml --charts "$CHARTS"
+
   lint-test:
+    needs: install-arm64
+    if: always()
     runs-on: ubuntu-latest
     steps:
+      - name: Require the arm64 install to pass
+        env:
+          RESULT: ${{ needs.install-arm64.result }}
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "::error::install-arm64 finished with: ${RESULT}"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # ct diffs against main to find changed charts
@@ -45,7 +97,8 @@ jobs:
         if: steps.list-changed.outputs.changed == 'true'
 
       # Installs each changed chart into kind, waits for it to be ready, and
-      # runs its `helm test` hooks (e.g. swaggerui's test-connection pod)
+      # runs its `helm test` hooks (e.g. swaggerui's test-connection pod).
+      # Arm64-only charts install in the install-arm64 job.
       - name: Install and test
         if: steps.list-changed.outputs.changed == 'true'
-        run: ct install --config ct.yaml
+        run: ct install --config ct.yaml --excluded-charts sdrangel

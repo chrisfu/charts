@@ -1,0 +1,144 @@
+name: Track sdrangelsrv images
+
+# Opens a PR bumping charts/sdrangel to the newest ghcr.io/chrisfu/sdrangelsrv
+# release image. chrisfu/sdrangelsrv-docker builds, tests and publishes one for
+# every SDRangel release tag; watching the registry rather than SDRangel's own
+# releases means the PR only appears once its image exists. The PR has to pass
+# lint-test, which installs the chart into kind on an arm64 runner and runs its
+# helm test, before it merges.
+on:
+  schedule:
+    - cron: "17 * * * *" # hourly
+  workflow_dispatch:
+
+concurrency:
+  group: update-sdrangel
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: chrisfu/sdrangelsrv # on ghcr.io
+  CHART_DIR: charts/sdrangel
+  BRANCH_PREFIX: auto/sdrangel-
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      # The PAT matters: pushes and PRs made with GITHUB_TOKEN don't trigger
+      # workflows, so lint-test would never run and chart-release would never
+      # fire after the merge.
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.CHARTS_BOT_TOKEN }} # fine-grained PAT: Contents + Pull requests read & write on chrisfu/charts
+
+      - name: Find newest image
+        id: resolve
+        run: |
+          # Anonymous pull token for the public package, then its tags. Only
+          # plain vX.Y.Z: skips latest and release candidates (v8.3.0-rc1).
+          TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:${IMAGE}:pull" | jq -r .token)
+          LATEST=$(curl -fsS -H "Authorization: Bearer ${TOKEN}" "https://ghcr.io/v2/${IMAGE}/tags/list?n=1000" \
+            | jq -r '.tags[]' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          LATEST="${LATEST#v}" # appVersion has no v; the chart adds it
+          CURRENT=$(yq '.appVersion' "${CHART_DIR}/Chart.yaml")
+          if [ -z "$LATEST" ]; then
+            echo "::error::Could not list ghcr.io/${IMAGE} release tags"
+            exit 1
+          fi
+
+          NEWEST=$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -1)
+          UPDATE=false
+          if [ "$LATEST" != "$CURRENT" ] && [ "$NEWEST" = "$LATEST" ]; then
+            UPDATE=true
+          fi
+          MAJOR=false
+          if [ "${LATEST%%.*}" != "${CURRENT%%.*}" ]; then
+            MAJOR=true
+          fi
+
+          echo "Chart appVersion: ${CURRENT} | image: ${LATEST} | update: ${UPDATE} | major: ${MAJOR}"
+          {
+            echo "current=${CURRENT}"
+            echo "latest=${LATEST}"
+            echo "update=${UPDATE}"
+            echo "major=${MAJOR}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open bump PR
+        if: steps.resolve.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CHARTS_BOT_TOKEN }}
+          CURRENT: ${{ steps.resolve.outputs.current }}
+          LATEST: ${{ steps.resolve.outputs.latest }}
+          MAJOR: ${{ steps.resolve.outputs.major }}
+        run: |
+          BRANCH="${BRANCH_PREFIX}${LATEST}"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch ${BRANCH} already exists, so its PR is already open or was closed by hand"
+            exit 0
+          fi
+
+          # A new major SDRangel release bumps the chart's minor version and
+          # waits for a human; anything else is a patch bump that merges itself
+          # once lint-test passes.
+          CHART_CURRENT=$(yq '.version' "${CHART_DIR}/Chart.yaml")
+          if [ "$MAJOR" = "true" ]; then
+            CHART_NEW=$(echo "$CHART_CURRENT" | awk -F. -v OFS=. '{$2 = $2 + 1; $3 = 0; print}')
+          else
+            CHART_NEW=$(echo "$CHART_CURRENT" | awk -F. -v OFS=. '{$3 = $3 + 1; print}')
+          fi
+          # sed and awk rather than yq, which would reflow the folded description
+          CHANGE="SDRangel ${LATEST} (ghcr.io/${IMAGE}:v${LATEST}). Release notes: https://github.com/f4exb/sdrangel/releases/tag/v${LATEST}"
+          sed -i -E \
+            -e "s|^version: .*|version: ${CHART_NEW}|" \
+            -e "s|^appVersion: .*|appVersion: \"${LATEST}\"|" \
+            -e "s|ghcr.io/${IMAGE}:v[0-9.]+|ghcr.io/${IMAGE}:v${LATEST}|" \
+            "${CHART_DIR}/Chart.yaml"
+          # Replace the artifacthub.io/changes list with this one change
+          CHANGE="$CHANGE" awk '
+            /^  artifacthub.io\/changes: \|/ { print; print "    - kind: changed"; print "      description: \"" ENVIRON["CHANGE"] "\""; skip = 1; next }
+            skip && /^    / { next }
+            { skip = 0; print }
+          ' "${CHART_DIR}/Chart.yaml" > Chart.yaml.new && mv Chart.yaml.new "${CHART_DIR}/Chart.yaml"
+          test "$(yq '.appVersion' "${CHART_DIR}/Chart.yaml")" = "$LATEST"
+          test "$(yq '.version' "${CHART_DIR}/Chart.yaml")" = "$CHART_NEW"
+          # README badges
+          sed -i -E \
+            -e "s|Version: [0-9.]+\]\(https://img.shields.io/badge/Version-[0-9.]+-|Version: ${CHART_NEW}](https://img.shields.io/badge/Version-${CHART_NEW}-|" \
+            -e "s|AppVersion: [0-9.]+\]\(https://img.shields.io/badge/AppVersion-[0-9.]+-|AppVersion: ${LATEST}](https://img.shields.io/badge/AppVersion-${LATEST}-|" \
+            "${CHART_DIR}/README.md"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "sdrangel ${CHART_NEW}: SDRangel ${LATEST}"
+          git push origin "$BRANCH"
+
+          BODY="Bumps \`appVersion\` from \`${CURRENT}\` to \`${LATEST}\` and the chart from \`${CHART_CURRENT}\` to \`${CHART_NEW}\`. The chart now runs \`ghcr.io/${IMAGE}:v${LATEST}\`.
+
+          Release notes: https://github.com/f4exb/sdrangel/releases/tag/v${LATEST}
+          Image build: https://github.com/chrisfu/sdrangelsrv-docker/actions"
+          if [ "$MAJOR" = "true" ]; then
+            BODY="${BODY}
+
+          **New major version: not set to auto-merge.** Check the upstream changes, then merge by hand."
+          fi
+          PR_URL=$(gh pr create --base main --head "$BRANCH" \
+            --title "sdrangel ${CHART_NEW}: SDRangel ${LATEST}" --body "$BODY")
+          echo "Opened ${PR_URL}"
+
+          if [ "$MAJOR" != "true" ]; then
+            gh pr merge "$PR_URL" --auto --squash --delete-branch \
+              || echo "::warning::Could not enable auto-merge on ${PR_URL}; merge it by hand once lint-test passes"
+          fi
+
+          # Close older bump PRs this one supersedes (e.g. a version that
+          # failed lint-test and was overtaken by a newer release)
+          gh pr list --state open --json number,headRefName \
+            --jq ".[] | select(.headRefName | startswith(\"${BRANCH_PREFIX}\")) | select(.headRefName != \"${BRANCH}\") | .number" \
+            | while read -r OLD; do
+                gh pr close "$OLD" --delete-branch --comment "Superseded by ${PR_URL}"
+              done

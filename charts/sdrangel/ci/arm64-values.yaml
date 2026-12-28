@@ -1,0 +1,6 @@
+# Values for `ct install` in CI (.github/workflows/lint-test.yml, install-arm64
+# job). The runner has no SDR, so don't mount the USB bus or run privileged.
+# With Remote TCP off, the launcher doesn't check for a device either.
+usb:
+  enabled: false
+  privileged: false

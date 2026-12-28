@@ -5,8 +5,8 @@ description: >-
   with the optional SDRangelCli web UI behind an authenticating gateway and the
   optional built-in MCP server for AI assistants such as Claude.
 type: application
-version: 0.7.0
-appVersion: "8.3.0"
+version: 0.7.1
+appVersion: "8.4.0"
 kubeVersion: ">=1.23.0-0"
 home: https://www.sdrangel.org
 icon: https://raw.githubusercontent.com/f4exb/sdrangel/master/sdrgui/resources/sdrangel_icon.png
@@ -29,11 +29,11 @@ maintainers:
 annotations:
   artifacthub.io/license: GPL-3.0-or-later
   artifacthub.io/changes: |
-    - kind: added
-      description: sdrangel.logLevel (default info) sets the lowest level sdrangelsrv logs to stdout. At SDRangel's own default, debug, every health check and API call logs two or three lines; the launcher applies the level at every start
+    - kind: changed
+      description: "SDRangel 8.4.0 (ghcr.io/chrisfu/sdrangelsrv:v8.4.0). Release notes: https://github.com/f4exb/sdrangel/releases/tag/v8.4.0"
   artifacthub.io/images: |
     - name: sdrangelsrv
-      image: ghcr.io/chrisfu/sdrangelsrv:v8.3.0
+      image: ghcr.io/chrisfu/sdrangelsrv:v8.4.0
       platforms:
         - linux/arm64
     - name: sdrangelcli
